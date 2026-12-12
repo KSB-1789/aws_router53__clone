@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowLeft,
   Check,
   ChevronDown,
@@ -22,17 +21,19 @@ import {
   Search,
   Settings,
   Upload,
-  X,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import {
-  CREATABLE_RECORD_TYPES,
-  RECORD_TYPE_GUIDES,
-  validateRecordValuesClient,
-} from "@/lib/recordGuidance";
+import { validateRecordValuesClient } from "@/lib/recordGuidance";
 import { useConsole } from "@/context/ConsoleContext";
 import { ConsoleShell } from "@/components/ConsoleShell";
 import { CloudscapeSelect } from "@/components/CloudscapeSelect";
+import {
+  PRIMARY_PILL_BTN,
+  SECONDARY_PILL_BTN,
+} from "@/components/CloudscapeButtons";
+import { ShortcutsModal } from "@/components/ShortcutsModal";
+import { ConfirmDeleteModal } from "@/components/ConfirmDeleteModal";
+import { RecordDrawer } from "@/components/RecordDrawer";
 import { Modal } from "@/components/Modal";
 import type {
   CreatableRecordType,
@@ -67,12 +68,6 @@ const TYPE_BADGE_STYLES: Record<string, string> = {
   CAA: "bg-[#ffedd5] text-[#c2410c] dark:bg-[#351e12] dark:text-[#fdba74]",
   SOA: "bg-[#eaeded] text-[#5f6b7a] dark:bg-[#232f3e] dark:text-[#9ba7b6]",
 };
-
-const SECONDARY_PILL_BTN =
-  "px-4 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#16202c] border border-[#5f6b7a] text-[#000716] dark:border-[#8d99a8] dark:text-[#eaeded] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] disabled:border-[#9ba7b6] disabled:text-[#9ba7b6] dark:disabled:border-[#3d4d5e] dark:disabled:text-[#5f6b7a] disabled:hover:bg-white dark:disabled:hover:bg-[#16202c] disabled:cursor-not-allowed transition-colors cursor-pointer";
-
-const PRIMARY_PILL_BTN =
-  "px-5 py-1.5 rounded-full text-xs font-bold bg-[#ec7211] hover:bg-[#eb5f07] dark:bg-[#ff9900] dark:hover:bg-[#ec7211] text-white dark:text-[#0f141a] transition-colors cursor-pointer";
 
 function toRelativeName(fqdn: string, domain: string): string {
   if (fqdn === domain) return "";
@@ -128,9 +123,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
 
   // Delete / Bulk modals
   const [deleteRecordTarget, setDeleteRecordTarget] = useState<DNSRecord | null>(null);
-  const [deleteRecConfirmText, setDeleteRecConfirmText] = useState("");
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [bulkDelConfirmText, setBulkDelConfirmText] = useState("");
   const [bulkTtlOpen, setBulkTtlOpen] = useState(false);
   const [bulkTtlValue, setBulkTtlValue] = useState(300);
 
@@ -139,7 +132,6 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
   const [zoneCommentInput, setZoneCommentInput] = useState("");
   const [zoneTypeInput, setZoneTypeInput] = useState<ZoneType>("Public");
   const [deleteZoneOpen, setDeleteZoneOpen] = useState(false);
-  const [deleteZoneConfirm, setDeleteZoneConfirm] = useState("");
   const [zoneModalError, setZoneModalError] = useState<string | null>(null);
 
   // BIND Import & Export modals
@@ -339,16 +331,6 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     setRecordDrawerOpen(true);
   };
 
-  const resolvedFqdnPreview = useMemo(() => {
-    if (!zone) return "";
-    const trimmed = recNameInput.trim().toLowerCase().replace(/\.$/, "");
-    if (!trimmed || trimmed === "@") return zone.domain_name;
-    if (trimmed === zone.domain_name || trimmed.endsWith(`.${zone.domain_name}`)) {
-      return trimmed;
-    }
-    return `${trimmed}.${zone.domain_name}`;
-  }, [recNameInput, zone]);
-
   const handleRecordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRecError(null);
@@ -406,66 +388,6 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
       setRecError(
         err instanceof ApiError ? err.message : "Failed to save DNS record."
       );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const isDeleteRecordConfirmed = Boolean(
-    deleteRecordTarget &&
-      (deleteRecConfirmText.trim().toLowerCase() === "delete" ||
-        deleteRecConfirmText.trim().toLowerCase() === deleteRecordTarget.name)
-  );
-
-  const handleDeleteRecord = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deleteRecordTarget || !isDeleteRecordConfirmed) return;
-    setSubmitting(true);
-    try {
-      await api.deleteRecord(zoneId, deleteRecordTarget.id);
-      notify({
-        type: "success",
-        title: `Deleted ${deleteRecordTarget.record_type} record for ${deleteRecordTarget.name}.`,
-      });
-      setDeleteRecordTarget(null);
-      setSelectedIds([]);
-      await Promise.all([loadZone(), loadRecords()]);
-    } catch (err) {
-      notify({
-        type: "error",
-        title: "Delete failed",
-        message: err instanceof ApiError ? err.message : "Unable to delete record.",
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const isBulkDeleteConfirmed = bulkDelConfirmText.trim().toLowerCase() === "delete";
-
-  const handleBulkDelete = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isBulkDeleteConfirmed) return;
-    setSubmitting(true);
-    try {
-      const res = await api.bulkDeleteRecords(zoneId, selectedIds);
-      setBulkDeleteOpen(false);
-      setSelectedIds([]);
-      notify({
-        type: "success",
-        title: `Deleted ${res.deleted_count} record(s).`,
-        message:
-          res.skipped_default_count > 0
-            ? `Skipped ${res.skipped_default_count} default NS/SOA record(s).`
-            : undefined,
-      });
-      await Promise.all([loadZone(), loadRecords()]);
-    } catch (err) {
-      notify({
-        type: "error",
-        title: "Bulk delete failed",
-        message: err instanceof ApiError ? err.message : "Unknown error",
-      });
     } finally {
       setSubmitting(false);
     }
@@ -596,32 +518,6 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     }
   };
 
-  const isZoneDeleteConfirmed = Boolean(
-    zone &&
-      (deleteZoneConfirm.trim().toLowerCase() === "delete" ||
-        deleteZoneConfirm.trim().toLowerCase() === zone.domain_name)
-  );
-
-  const handleZoneDeleteConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!zone || !isZoneDeleteConfirmed) return;
-    setSubmitting(true);
-    try {
-      await api.deleteHostedZone(zone.id);
-      notify({
-        type: "success",
-        title: `Hosted zone "${zone.domain_name}" deleted.`,
-      });
-      refreshAwsContext();
-      router.push("/route53/hosted-zones");
-    } catch (err) {
-      setZoneModalError(
-        err instanceof ApiError ? err.message : "Failed to delete hosted zone."
-      );
-      setSubmitting(false);
-    }
-  };
-
   const allOnPageSelected = useMemo(
     () => records.length > 0 && records.every((r) => selectedIds.includes(r.id)),
     [records, selectedIds]
@@ -640,8 +536,6 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
-
-  const guide = RECORD_TYPE_GUIDES[recType];
 
   const selectedRecords = records.filter((r) => selectedIds.includes(r.id));
   const selectedSingleRecord =
@@ -708,7 +602,6 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
               <button
                 type="button"
                 onClick={() => {
-                  setDeleteZoneConfirm("");
                   setZoneModalError(null);
                   setDeleteZoneOpen(true);
                 }}
@@ -917,10 +810,8 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                 disabled={!canDeleteSelected}
                 onClick={() => {
                   if (selectedSingleRecord && !selectedSingleRecord.is_default) {
-                    setDeleteRecConfirmText("");
                     setDeleteRecordTarget(selectedSingleRecord);
                   } else if (selectedIds.length > 0) {
-                    setBulkDelConfirmText("");
                     setBulkDeleteOpen(true);
                   }
                 }}
@@ -1248,360 +1139,131 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         </section>
       </div>
 
-      {/* Full-Height Split-Panel Drawer for Create / Edit DNS Record */}
-      {recordDrawerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/45"
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingRecord ? "Edit record" : "Create record"}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setRecordDrawerOpen(false);
-          }}
-        >
-          <div className="w-full max-w-2xl h-full bg-white dark:bg-[#16202c] border-l border-[#d5dbdb] dark:border-[#2a3848] shadow-2xl flex flex-col">
-            {/* Drawer Header */}
-            <div className="px-6 py-4 border-b border-[#e9ebed] dark:border-[#2a3848] bg-[#fafafa] dark:bg-[#121a24] flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-[18px] font-bold text-[#000716] dark:text-[#eaeded]">
-                  {editingRecord ? "Edit record" : "Create record"}
-                </h2>
-                <p className="text-xs text-[#5f6b7a] dark:text-[#9ba7b6] mt-0.5">
-                  Hosted zone: <strong className="font-mono">{zone?.domain_name}</strong> ({zone?.id})
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRecordDrawerOpen(false)}
-                className="p-1.5 rounded hover:bg-[#eaeded] dark:hover:bg-[#1f2d3d] text-[#5f6b7a] dark:text-[#9ba7b6] cursor-pointer"
-                aria-label="Close drawer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <RecordDrawer
+        open={recordDrawerOpen}
+        zone={zone}
+        editingRecord={editingRecord}
+        recNameInput={recNameInput}
+        recType={recType}
+        recTtl={recTtl}
+        recValuesText={recValuesText}
+        recIsAlias={recIsAlias}
+        recAliasTarget={recAliasTarget}
+        recError={recError}
+        submitting={submitting}
+        onClose={() => setRecordDrawerOpen(false)}
+        onChangeName={setRecNameInput}
+        onChangeType={(t) => {
+          setRecType(t);
+          setRecError(null);
+        }}
+        onChangeTtl={setRecTtl}
+        onChangeValues={setRecValuesText}
+        onChangeIsAlias={setRecIsAlias}
+        onChangeAliasTarget={setRecAliasTarget}
+        onSubmit={handleRecordSubmit}
+      />
 
-            {/* Drawer Body */}
-            <form
-              onSubmit={handleRecordSubmit}
-              className="flex-1 flex flex-col min-h-0"
-            >
-              <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
-                {recError && (
-                  <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2 text-[#d91515] dark:text-[#ff8a8a]">
-                    <AlertTriangle className="w-4 h-4 mt-[1px] shrink-0" />
-                    <span>{recError}</span>
-                  </div>
-                )}
-
-                {/* Record Name Split Input */}
-                <div className="p-4 rounded-lg border border-[#e9ebed] dark:border-[#2a3848] space-y-2">
-                  <label className="block font-bold text-sm">Record name</label>
-                  <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
-                    Enter a subdomain prefix, or leave blank for the zone apex record.
-                  </p>
-                  <div className="flex items-stretch">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={recNameInput}
-                      onChange={(e) => setRecNameInput(e.target.value)}
-                      placeholder={guide.exampleName === "@" ? "" : guide.exampleName}
-                      className="flex-1 px-3 py-2 rounded-l border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
-                    />
-                    <span className="px-3 py-2 rounded-r border border-l-0 border-[#879596] dark:border-[#3d4d5e] bg-[#f2f3f3] dark:bg-[#121a24] text-[#5f6b7a] dark:text-[#9ba7b6] font-mono flex items-center">
-                      .{zone?.domain_name}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
-                    Full DNS name:{" "}
-                    <code className="font-mono font-bold text-[#000716] dark:text-[#eaeded]">
-                      {resolvedFqdnPreview}
-                    </code>
-                  </div>
-                </div>
-
-                {/* Record Type + Description */}
-                <div className="p-4 rounded-lg border border-[#e9ebed] dark:border-[#2a3848] space-y-3">
-                  <div>
-                    <label className="block font-bold text-sm mb-1">Record type</label>
-                    <CloudscapeSelect
-                      ariaLabel="Record type"
-                      value={recType}
-                      onChange={(val) => {
-                        setRecType(val as CreatableRecordType);
-                        setRecError(null);
-                      }}
-                      className="w-full"
-                      options={CREATABLE_RECORD_TYPES.map((t) => ({
-                        value: t,
-                        label: t,
-                        description: RECORD_TYPE_GUIDES[t].summary,
-                      }))}
-                    />
-                    <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6] mt-1.5">
-                      {guide.summary}
-                    </p>
-                  </div>
-
-                  {/* Alias Toggle */}
-                  <div className="pt-2 border-t border-[#e9ebed] dark:border-[#2a3848] flex items-center justify-between">
-                    <div>
-                      <div className="font-bold">Alias</div>
-                      <div className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
-                        Route traffic directly to an AWS CloudFront, ALB, or S3 endpoint.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={recIsAlias}
-                      onChange={(e) => setRecIsAlias(e.target.checked)}
-                      aria-label="Alias record"
-                      className="w-4 h-4 accent-[#0972d3] cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {/* Value Field + Dynamic Helper Text */}
-                <div className="p-4 rounded-lg border border-[#e9ebed] dark:border-[#2a3848] space-y-3">
-                  {recIsAlias ? (
-                    <div>
-                      <label className="block font-bold text-sm mb-1">
-                        Route traffic to (Alias endpoint)
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={recAliasTarget}
-                        onChange={(e) => setRecAliasTarget(e.target.value)}
-                        placeholder="d111111abcdef8.cloudfront.net"
-                        className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono"
-                      />
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="block font-bold text-sm mb-1">Value</label>
-                      <textarea
-                        rows={5}
-                        required
-                        value={recValuesText}
-                        onChange={(e) => setRecValuesText(e.target.value)}
-                        placeholder={guide.placeholder}
-                        className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
-                      />
-                      <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6] mt-1">
-                        {guide.formatHint}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* TTL & Quick Presets + Routing Policy */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
-                    <div>
-                      <label className="block font-bold mb-1">
-                        TTL (seconds)
-                      </label>
-                      <input
-                        type="number"
-                        min={60}
-                        max={86400}
-                        disabled={recIsAlias}
-                        value={recTtl}
-                        onChange={(e) => setRecTtl(Number(e.target.value))}
-                        className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] disabled:opacity-50 font-mono"
-                      />
-                      {!recIsAlias && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {[
-                            { label: "1m (60)", val: 60 },
-                            { label: "5m (300)", val: 300 },
-                            { label: "1h (3600)", val: 3600 },
-                            { label: "24h (86400)", val: 86400 },
-                          ].map((p) => (
-                            <button
-                              key={p.val}
-                              type="button"
-                              onClick={() => setRecTtl(p.val)}
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono border cursor-pointer ${
-                                recTtl === p.val
-                                  ? "border-[#0972d3] bg-[#f2f8fd] text-[#0972d3] dark:bg-[#1b2b3b] dark:text-[#539fe5] font-bold"
-                                  : "border-[#d5dbdb] dark:border-[#3d4d5e]"
-                              }`}
-                            >
-                              {p.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block font-bold mb-1">Routing policy</label>
-                      <select
-                        value="Simple"
-                        disabled
-                        className="w-full px-3 py-2 rounded border border-[#d5dbdb] dark:border-[#2a3848] bg-[#f8f9fa] dark:bg-[#121a24] text-[#5f6b7a]"
-                      >
-                        <option value="Simple">Simple routing</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Drawer Footer */}
-              <div className="px-6 py-4 border-t border-[#e9ebed] dark:border-[#2a3848] bg-[#fafafa] dark:bg-[#121a24] flex justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setRecordDrawerOpen(false)}
-                  className={SECONDARY_PILL_BTN}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className={PRIMARY_PILL_BTN}
-                >
-                  {submitting
-                    ? "Saving..."
-                    : editingRecord
-                    ? "Save changes"
-                    : "Create records"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Keyboard Shortcuts Modal */}
-      <Modal
+      <ShortcutsModal
         open={shortcutsModalOpen}
         onClose={() => setShortcutsModalOpen(false)}
-        title="Keyboard shortcuts"
-        subtitle="Navigate and manage DNS records quickly."
-      >
-        <div className="space-y-2.5 text-xs">
-          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
-            <span>Focus global AWS search</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">Alt+S</kbd>
-          </div>
-          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
-            <span>Focus records filter</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">/</kbd>
-          </div>
-          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
-            <span>Open Create record drawer</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">n</kbd>
-          </div>
-          <div className="flex justify-between py-1.5">
-            <span>Close modal / drawer</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">Esc</kbd>
-          </div>
-        </div>
-      </Modal>
+        filterLabel="Focus records filter"
+        createLabel="Open Create record drawer"
+      />
 
-      {/* Delete Single Record Confirmation Modal (type-to-confirm) */}
-      <Modal
+      <ConfirmDeleteModal
         open={Boolean(deleteRecordTarget)}
         onClose={() => setDeleteRecordTarget(null)}
         title="Delete record"
-      >
-        <form onSubmit={handleDeleteRecord} className="space-y-4 text-xs">
-          {deleteRecordTarget && (
-            <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
-              <div className="space-y-1">
-                <div className="font-bold">
-                  Deleting this DNS record can immediately impact live traffic.
-                </div>
-                <div>
-                  <strong className="font-mono">{deleteRecordTarget.name}</strong> ({deleteRecordTarget.record_type}):{" "}
-                  <code className="font-mono">{deleteRecordTarget.values.join(", ")}</code>
-                </div>
+        warningContent={
+          deleteRecordTarget && (
+            <>
+              <div className="font-bold">
+                Deleting this DNS record can immediately impact live traffic.
               </div>
-            </div>
-          )}
+              <div>
+                <strong className="font-mono">{deleteRecordTarget.name}</strong> ({deleteRecordTarget.record_type}):{" "}
+                <code className="font-mono">{deleteRecordTarget.values.join(", ")}</code>
+              </div>
+            </>
+          )
+        }
+        acceptedTokens={
+          deleteRecordTarget ? ["delete", deleteRecordTarget.name] : ["delete"]
+        }
+        confirmHint={
+          <>
+            Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
+          </>
+        }
+        submitting={submitting}
+        onConfirm={async () => {
+          if (!deleteRecordTarget) return;
+          setSubmitting(true);
+          try {
+            await api.deleteRecord(zoneId, deleteRecordTarget.id);
+            notify({
+              type: "success",
+              title: `Deleted ${deleteRecordTarget.record_type} record for ${deleteRecordTarget.name}.`,
+            });
+            setDeleteRecordTarget(null);
+            setSelectedIds([]);
+            await Promise.all([loadZone(), loadRecords()]);
+          } catch (err) {
+            notify({
+              type: "error",
+              title: "Delete failed",
+              message: err instanceof ApiError ? err.message : "Unable to delete record.",
+            });
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
 
-          <div>
-            <label className="block font-bold mb-1">
-              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
-            </label>
-            <input
-              type="text"
-              autoFocus
-              value={deleteRecConfirmText}
-              onChange={(e) => setDeleteRecConfirmText(e.target.value)}
-              placeholder="delete"
-              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
-            <button
-              type="button"
-              onClick={() => setDeleteRecordTarget(null)}
-              className={SECONDARY_PILL_BTN}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!isDeleteRecordConfirmed || submitting}
-              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
-            >
-              {submitting ? "Deleting..." : "Delete"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Bulk Delete Records Modal */}
-      <Modal
+      <ConfirmDeleteModal
         open={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         title={`Delete ${selectedIds.length} records`}
-      >
-        <form onSubmit={handleBulkDelete} className="space-y-4 text-xs">
-          <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
-            <span>
-              Deleting selected records from <strong className="font-mono">{zone?.domain_name}</strong> can impact live traffic. Default apex NS/SOA records are protected and skipped automatically.
-            </span>
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">
-              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
-            </label>
-            <input
-              type="text"
-              autoFocus
-              value={bulkDelConfirmText}
-              onChange={(e) => setBulkDelConfirmText(e.target.value)}
-              placeholder="delete"
-              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
-            <button
-              type="button"
-              onClick={() => setBulkDeleteOpen(false)}
-              className={SECONDARY_PILL_BTN}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!isBulkDeleteConfirmed || submitting}
-              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
-            >
-              {submitting ? "Deleting..." : "Delete selected"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        warningContent={
+          <span>
+            Deleting selected records from <strong className="font-mono">{zone?.domain_name}</strong> can impact live traffic. Default apex NS/SOA records are protected and skipped automatically.
+          </span>
+        }
+        acceptedTokens={["delete"]}
+        confirmHint={
+          <>
+            Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
+          </>
+        }
+        submitLabel="Delete selected"
+        submitting={submitting}
+        onConfirm={async () => {
+          setSubmitting(true);
+          try {
+            const res = await api.bulkDeleteRecords(zoneId, selectedIds);
+            setBulkDeleteOpen(false);
+            setSelectedIds([]);
+            notify({
+              type: "success",
+              title: `Deleted ${res.deleted_count} record(s).`,
+              message:
+                res.skipped_default_count > 0
+                  ? `Skipped ${res.skipped_default_count} default NS/SOA record(s).`
+                  : undefined,
+            });
+            await Promise.all([loadZone(), loadRecords()]);
+          } catch (err) {
+            notify({
+              type: "error",
+              title: "Bulk delete failed",
+              message: err instanceof ApiError ? err.message : "Unknown error",
+            });
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
 
       {/* Bulk TTL Update Modal */}
       <Modal
@@ -1824,57 +1486,44 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         </form>
       </Modal>
 
-      {/* Delete Zone Modal from detail page */}
-      <Modal
+      <ConfirmDeleteModal
         open={deleteZoneOpen}
         onClose={() => setDeleteZoneOpen(false)}
         title="Delete hosted zone"
-      >
-        <form onSubmit={handleZoneDeleteConfirm} className="space-y-4 text-xs">
-          <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
-            <span>
-              Deleting <strong className="font-mono">{zone?.domain_name}</strong> and all associated DNS records can immediately impact live traffic.
-            </span>
-          </div>
-
-          {zoneModalError && (
-            <div className="text-[#d91515] dark:text-[#ff8a8a]">{zoneModalError}</div>
-          )}
-
-          <div>
-            <label className="block font-bold mb-1">
-              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> or{" "}
-              <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">{zone?.domain_name}</code> to confirm
-            </label>
-            <input
-              type="text"
-              autoFocus
-              value={deleteZoneConfirm}
-              onChange={(e) => setDeleteZoneConfirm(e.target.value)}
-              placeholder="delete"
-              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
-            <button
-              type="button"
-              onClick={() => setDeleteZoneOpen(false)}
-              className={SECONDARY_PILL_BTN}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!isZoneDeleteConfirmed || submitting}
-              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
-            >
-              {submitting ? "Deleting..." : "Delete hosted zone"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        warningContent={
+          <span>
+            Deleting <strong className="font-mono">{zone?.domain_name}</strong> and all associated DNS records can immediately impact live traffic.
+          </span>
+        }
+        acceptedTokens={zone ? ["delete", zone.domain_name] : ["delete"]}
+        confirmHint={
+          <>
+            Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> or{" "}
+            <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">{zone?.domain_name}</code> to confirm
+          </>
+        }
+        submitLabel="Delete hosted zone"
+        submitting={submitting}
+        error={zoneModalError}
+        onConfirm={async () => {
+          if (!zone) return;
+          setSubmitting(true);
+          try {
+            await api.deleteHostedZone(zone.id);
+            notify({
+              type: "success",
+              title: `Hosted zone "${zone.domain_name}" deleted.`,
+            });
+            refreshAwsContext();
+            router.push("/route53/hosted-zones");
+          } catch (err) {
+            setZoneModalError(
+              err instanceof ApiError ? err.message : "Failed to delete hosted zone."
+            );
+            setSubmitting(false);
+          }
+        }}
+      />
     </ConsoleShell>
   );
 }

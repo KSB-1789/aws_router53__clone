@@ -2,9 +2,11 @@
 
 A production-clean **AWS Route 53 Clone** built with **FastAPI + SQLite** (`backend/`) and **Next.js + TypeScript + Tailwind CSS** (`frontend/`). Designed to recreate the look, feel, and Cloudscape-inspired workflow of the AWS Management Console rather than a generic CRUD app.
 
+> **Quick Links:** [Live Demo](#live-demo) · [Local Setup Instructions](#local-setup-instructions) · [Architecture Overview](#architecture-overview) · [API Overview](#api-overview)
+
 ## Live Demo
-- **Frontend App:** `[Your Deployed Vercel URL]`
-- **Backend API Docs (Swagger):** `[Your Deployed Render URL]/docs`
+- **Frontend App:** https://aws-router53-clone.vercel.app/
+- **Backend API Docs (Swagger):** https://aws-router53-clone.onrender.com/docs
 - **Demo Credentials:** Account ID `4829-1039-5821` | IAM User `karanveer-admin` (or use **1-Click Demo Sign-In**)
 
 ---
@@ -29,7 +31,7 @@ A production-clean **AWS Route 53 Clone** built with **FastAPI + SQLite** (`back
 - **Edit & Cascade Delete:** Edit type/comment via modal; delete via explicit confirmation modal requiring `delete` or the domain name, cascading record deletion in SQLite.
 
 ### 4. DNS Records CRUD (All 9 Record Types)
-Inside `/hosted-zones/[zoneId]`:
+Inside `/route53/hosted-zones/[zoneId]`:
 - Collapsible **Hosted zone details** summary card (Zone ID copy, domain, type, record count, comment, created timestamp, VPC info).
 - Live search by record name or value, record type filter (`ALL`, `A`, `AAAA`, `CNAME`, `TXT`, `MX`, `NS`, `PTR`, `SRV`, `CAA`, `SOA`), and pagination.
 - **Dynamic Field Guidance & Validation:**
@@ -58,21 +60,23 @@ Inside `/hosted-zones/[zoneId]`:
 aws_router53__clone/
 ├── backend/
 │   ├── app/
+│   │   ├── routers/         # Modular APIRouters (auth.py, hosted_zones.py, records.py)
 │   │   ├── config.py        # Env config (ROUTE53_DB_PATH, ALLOWED_ORIGINS)
-│   │   ├── database.py      # SQLite schema, WAL mode, FK pragma, connection ctx
-│   │   ├── main.py          # FastAPI routes, CORS, error handling, OpenAPI (/docs)
+│   │   ├── database.py      # SQLite schema, WAL init, FK pragma, connection ctx
+│   │   ├── main.py          # FastAPI app, lifespan, CORS, error handling, /health
 │   │   ├── repository.py    # Hosted zones & DNS records SQLite repository
 │   │   ├── schemas.py       # Pydantic v2 request/response models
 │   │   ├── seed.py          # Startup seed data (if DB is empty)
 │   │   └── validators.py    # DNS validation, normalization, BIND parser/exporter
 │   ├── tests/
-│   │   └── test_api.py      # Pytest integration tests
+│   │   └── test_api.py      # Pytest integration tests (7/7 passing)
 │   ├── .env.example
 │   └── requirements.txt
 └── frontend/
     ├── src/
-    │   ├── app/             # Next.js App Router pages (/hosted-zones, [zoneId], Coming Soon views)
-    │   ├── components/      # ConsoleShell, HostedZonesClient, ZoneDetailClient, SignInView, Modal
+    │   ├── app/             # Next.js App Router (/route53/* workspace, /login, redirects)
+    │   ├── components/      # ConsoleShell, DashboardClient, HostedZonesClient, ZoneDetailClient,
+    │   │                    # RecordDrawer, CloudscapeSelect, ConfirmDeleteModal, ShortcutsModal
     │   ├── context/         # Auth session, dark mode, sidebar, flash notifications
     │   ├── lib/             # Typed API client & record validation guidance
     │   └── types/           # TypeScript interfaces
@@ -84,7 +88,7 @@ aws_router53__clone/
 
 ## Database Schema (SQLite)
 
-Foreign keys (`PRAGMA foreign_keys = ON;`) and WAL mode (`PRAGMA journal_mode = WAL;`) are enabled on every connection.
+WAL mode (`PRAGMA journal_mode = WAL;`) is initialized at database startup in `init_db()`, and foreign keys (`PRAGMA foreign_keys = ON;`) are enforced on every SQLite connection.
 
 - **`hosted_zones`**
   - `id` (`TEXT PRIMARY KEY`): AWS-style ID (`Z` + 13 uppercase alphanumeric chars)
@@ -179,11 +183,11 @@ For production deployment:
    - Attach a Render Persistent Disk mounted at `/var/data`.
    - Set environment variables:
      - `ROUTE53_DB_PATH=/var/data/route53.db`
-     - `ALLOWED_ORIGINS=https://your-frontend.vercel.app`
+     - `ALLOWED_ORIGINS=https://aws-router53-clone.vercel.app`
    - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
    - Health Check Path: `/health`
 2. **Frontend on Vercel:**
    - Root Directory: `frontend`
    - Set environment variable:
-     - `NEXT_PUBLIC_API_URL=https://your-backend.onrender.com`
+     - `NEXT_PUBLIC_API_URL=https://aws-router53-clone.onrender.com`
    - Vercel builds and serves the Next.js App Router frontend with zero server state.

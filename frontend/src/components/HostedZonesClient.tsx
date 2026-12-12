@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -23,6 +22,12 @@ import { api, ApiError } from "@/lib/api";
 import { useConsole } from "@/context/ConsoleContext";
 import { ConsoleShell } from "@/components/ConsoleShell";
 import { CloudscapeSelect } from "@/components/CloudscapeSelect";
+import {
+  PRIMARY_PILL_BTN,
+  SECONDARY_PILL_BTN,
+} from "@/components/CloudscapeButtons";
+import { ShortcutsModal } from "@/components/ShortcutsModal";
+import { ConfirmDeleteModal } from "@/components/ConfirmDeleteModal";
 import { Modal } from "@/components/Modal";
 import type { HostedZone, ZoneType } from "@/types/route53";
 
@@ -48,12 +53,6 @@ const MOCK_VPCS = [
     region: "us-east-1",
   },
 ];
-
-const SECONDARY_PILL_BTN =
-  "px-4 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#16202c] border border-[#5f6b7a] text-[#000716] dark:border-[#8d99a8] dark:text-[#eaeded] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] disabled:border-[#9ba7b6] disabled:text-[#9ba7b6] dark:disabled:border-[#3d4d5e] dark:disabled:text-[#5f6b7a] disabled:hover:bg-white dark:disabled:hover:bg-[#16202c] disabled:cursor-not-allowed transition-colors cursor-pointer";
-
-const PRIMARY_PILL_BTN =
-  "px-5 py-1.5 rounded-full text-xs font-bold bg-[#ec7211] hover:bg-[#eb5f07] dark:bg-[#ff9900] dark:hover:bg-[#ec7211] text-white dark:text-[#0f141a] transition-colors cursor-pointer";
 
 export function HostedZonesClient() {
   const router = useRouter();
@@ -97,10 +96,6 @@ export function HostedZonesClient() {
   const [formVpcRegion, setFormVpcRegion] = useState("us-east-1");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  // Delete confirmation input
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const [bulkConfirmText, setBulkConfirmText] = useState("");
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -220,7 +215,6 @@ export function HostedZonesClient() {
   };
 
   const openDeleteModal = (zone: HostedZone) => {
-    setDeleteConfirmText("");
     setFormError(null);
     setDeleteTarget(zone);
   };
@@ -325,15 +319,8 @@ export function HostedZonesClient() {
     }
   };
 
-  const isSingleDeleteConfirmed = Boolean(
-    deleteTarget &&
-      (deleteConfirmText.trim().toLowerCase() === "delete" ||
-        deleteConfirmText.trim().toLowerCase() === deleteTarget.domain_name)
-  );
-
-  const handleDeleteConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deleteTarget || !isSingleDeleteConfirmed) return;
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
 
     setSubmitting(true);
     setFormError(null);
@@ -358,11 +345,7 @@ export function HostedZonesClient() {
     }
   };
 
-  const isBulkDeleteConfirmed = bulkConfirmText.trim().toLowerCase() === "delete";
-
-  const handleBulkDelete = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isBulkDeleteConfirmed) return;
+  const handleBulkDelete = async () => {
     setSubmitting(true);
     try {
       const res = await api.bulkDeleteHostedZones(selectedIds);
@@ -457,7 +440,6 @@ export function HostedZonesClient() {
                   if (selectedSingleZone) {
                     openDeleteModal(selectedSingleZone);
                   } else if (selectedIds.length > 1) {
-                    setBulkConfirmText("");
                     setBulkDeleteOpen(true);
                   }
                 }}
@@ -752,32 +734,12 @@ export function HostedZonesClient() {
         </div>
       </div>
 
-      {/* Keyboard Shortcuts Modal */}
-      <Modal
+      <ShortcutsModal
         open={shortcutsModalOpen}
         onClose={() => setShortcutsModalOpen(false)}
-        title="Keyboard shortcuts"
-        subtitle="Navigate and act quickly in the Route 53 Console."
-      >
-        <div className="space-y-2.5 text-xs">
-          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
-            <span>Focus global AWS search</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">Alt+S</kbd>
-          </div>
-          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
-            <span>Focus hosted zones filter</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">/</kbd>
-          </div>
-          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
-            <span>Open Create hosted zone</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">n</kbd>
-          </div>
-          <div className="flex justify-between py-1.5">
-            <span>Close modal / drawer</span>
-            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">Esc</kbd>
-          </div>
-        </div>
-      </Modal>
+        filterLabel="Focus hosted zones filter"
+        createLabel="Open Create hosted zone"
+      />
 
       {/* Create Hosted Zone Modal */}
       <Modal
@@ -971,115 +933,57 @@ export function HostedZonesClient() {
         </form>
       </Modal>
 
-      {/* Delete Hosted Zone Modal (bg-[#fdf3f1] border-[#d91515] + disabled until typed) */}
-      <Modal
+      <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         title="Delete hosted zone"
-      >
-        <form onSubmit={handleDeleteConfirm} className="space-y-4 text-xs">
-          {deleteTarget && (
-            <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2 text-[#000716] dark:text-[#eaeded]">
-              <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
-              <div className="space-y-1">
-                <div className="font-bold">
-                  Deleting this hosted zone can immediately impact live traffic.
-                </div>
-                <div>
-                  Domain: <strong className="font-mono">{deleteTarget.domain_name}</strong> · ID:{" "}
-                  <strong className="font-mono">{deleteTarget.id}</strong> ·{" "}
-                  <strong>{deleteTarget.record_count}</strong> records will be deleted.
-                </div>
+        warningContent={
+          deleteTarget && (
+            <>
+              <div className="font-bold">
+                Deleting this hosted zone can immediately impact live traffic.
               </div>
-            </div>
-          )}
+              <div>
+                Domain: <strong className="font-mono">{deleteTarget.domain_name}</strong> · ID:{" "}
+                <strong className="font-mono">{deleteTarget.id}</strong> ·{" "}
+                <strong>{deleteTarget.record_count}</strong> records will be deleted.
+              </div>
+            </>
+          )
+        }
+        acceptedTokens={
+          deleteTarget ? ["delete", deleteTarget.domain_name] : ["delete"]
+        }
+        confirmHint={
+          <>
+            Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> or{" "}
+            <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">{deleteTarget?.domain_name}</code> to confirm
+          </>
+        }
+        submitting={submitting}
+        error={formError}
+        onConfirm={handleDeleteConfirm}
+      />
 
-          {formError && (
-            <div className="text-[#d91515] dark:text-[#ff8a8a] font-medium">
-              {formError}
-            </div>
-          )}
-
-          <div>
-            <label className="block font-bold mb-1">
-              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> or{" "}
-              <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">{deleteTarget?.domain_name}</code> to confirm
-            </label>
-            <input
-              type="text"
-              autoFocus
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              placeholder="delete"
-              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
-            <button
-              type="button"
-              onClick={() => setDeleteTarget(null)}
-              className={SECONDARY_PILL_BTN}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!isSingleDeleteConfirmed || submitting}
-              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] dark:disabled:bg-[#232f3e] dark:disabled:text-[#5f6b7a] text-white disabled:cursor-not-allowed cursor-pointer"
-            >
-              {submitting ? "Deleting..." : "Delete"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Bulk Delete Zones Modal */}
-      <Modal
+      <ConfirmDeleteModal
         open={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         title={`Delete ${selectedIds.length} hosted zones`}
-      >
-        <form onSubmit={handleBulkDelete} className="space-y-4 text-xs">
-          <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
-            <span>
-              Deleting <strong>{selectedIds.length}</strong> selected hosted zones and all associated DNS records can impact live traffic.
-            </span>
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">
-              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
-            </label>
-            <input
-              type="text"
-              autoFocus
-              value={bulkConfirmText}
-              onChange={(e) => setBulkConfirmText(e.target.value)}
-              placeholder="delete"
-              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
-            <button
-              type="button"
-              onClick={() => setBulkDeleteOpen(false)}
-              className={SECONDARY_PILL_BTN}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!isBulkDeleteConfirmed || submitting}
-              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
-            >
-              {submitting ? "Deleting..." : "Delete selected"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        warningContent={
+          <span>
+            Deleting <strong>{selectedIds.length}</strong> selected hosted zones and all associated DNS records can impact live traffic.
+          </span>
+        }
+        acceptedTokens={["delete"]}
+        confirmHint={
+          <>
+            Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
+          </>
+        }
+        submitLabel="Delete selected"
+        submitting={submitting}
+        onConfirm={handleBulkDelete}
+      />
     </ConsoleShell>
   );
 }
