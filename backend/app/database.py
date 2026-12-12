@@ -53,7 +53,6 @@ CREATE INDEX IF NOT EXISTS idx_dns_records_type
 def _configure_connection(conn: sqlite3.Connection) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
     return conn
 
 
@@ -63,6 +62,7 @@ def init_db(db_path: str | None = None) -> None:
     Path(resolved_path).parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(resolved_path) as conn:
         _configure_connection(conn)
+        conn.execute("PRAGMA journal_mode = WAL;")
         conn.executescript(SCHEMA_SQL)
         conn.commit()
 

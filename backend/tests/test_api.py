@@ -189,3 +189,71 @@ def test_bind_import_and_export(client: TestClient):
     exp_json = client.get(f"/api/v1/hosted-zones/{zid}/export?format=json")
     assert exp_json.status_code == 200
     assert exp_json.json()["hosted_zone"]["domain_name"] == "bindtest.io"
+
+
+def test_wildcard_apex_cname_and_default_protection(client: TestClient):
+    zone = client.post(
+        "/api/v1/hosted-zones",
+        json={"domain_name": "edge-cases.dev", "zone_type": "Public"},
+    ).json()
+    zid = zone["id"]
+
+    # Wildcard record creation
+    wildcard = client.post(
+        f"/api/v1/hosted-zones/{zid}/records",
+        json={"name": "*.api", "record_type": "A", "ttl": 300, "values": ["198.51.100.10"]},
+    )
+    assert wildcard.status_code == 201
+    assert wildcard.json()["name"] == "*.api.edge-cases.dev"
+
+    # Apex non-alias CNAME -> 422
+    apex_cname = client.post(
+        f"/api/v1/hosted-zones/{zid}/records",
+        json={"name": "@", "record_type": "CNAME", "ttl": 300, "values": ["target.example.com"]},
+    )
+    assert apex_cname.status_code == 422
+
+    # Default NS & SOA records cannot be deleted individually -> 400
+    recs = client.get(f"/api/v1/hosted-zones/{zid}/records").json()["items"]
+    for rec in recs:
+        if rec["is_default"]:
+            del_default = client.delete(f"/api/v1/hosted-zones/{zid}/records/{rec['id']}")
+            assert del_default.status_code == 400
+
+
+def test_cname_exclusivity_on_update_and_pagination(client: TestClient):
+    zone = client.post(
+        "/api/v1/hosted-zones",
+        json={"domain_name": "cname-check.io", "zone_type": "Public"},
+    ).json()
+    zid = zone["id"]
+
+    a_rec = client.post(
+        f"/api/v1/hosted-zones/{zid}/records",
+        json={"name": "app", "record_type": "A", "ttl": 300, "values": ["192.0.2.50"]},
+    ).json()
+    txt_rec = client.post(
+        f"/api/v1/hosted-zones/{zid}/records",
+        json={"name": "app", "record_type": "TXT", "ttl": 300, "values": ["v=1"]},
+    ).json()
+
+    # Updating A -> CNAME at 'app' where TXT exists must return 409
+    conflict_patch = client.patch(
+        f"/api/v1/hosted-zones/{zid}/records/{a_rec['id']}",
+        json={"record_type": "CNAME", "values": ["edge.cname-check.io"]},
+    )
+    assert conflict_patch.status_code == 409
+
+    # Deleting TXT allows updating A -> CNAME cleanly
+    assert client.delete(f"/api/v1/hosted-zones/{zid}/records/{txt_rec['id']}").status_code == 204
+    ok_patch = client.patch(
+        f"/api/v1/hosted-zones/{zid}/records/{a_rec['id']}",
+        json={"record_type": "CNAME", "values": ["edge.cname-check.io"]},
+    )
+    assert ok_patch.status_code == 200
+    assert ok_patch.json()["record_type"] == "CNAME"
+
+    # Pagination boundary check on hosted zones
+    paged = client.get("/api/v1/hosted-zones?page=1&page_size=2").json()
+    assert len(paged["items"]) == 2
+    assert paged["total_pages"] >= 2

@@ -393,6 +393,39 @@ def get_dns_record(
     return _row_to_record(row, zone["domain_name"])
 
 
+def _assert_cname_exclusivity(
+    conn: sqlite3.Connection,
+    zone_id: str,
+    fqdn: str,
+    rtype: str,
+    exclude_record_id: Optional[int] = None,
+) -> None:
+    """Enforce DNS rule that CNAME cannot coexist with other record types at the same name."""
+    exclude_clause = " AND id != ?" if exclude_record_id is not None else ""
+    extra_params: List[Any] = [exclude_record_id] if exclude_record_id is not None else []
+
+    if rtype == "CNAME":
+        other = conn.execute(
+            f"SELECT record_type FROM dns_records WHERE zone_id = ? AND name = ? AND record_type != 'CNAME'{exclude_clause}",
+            [zone_id, fqdn, *extra_params],
+        ).fetchone()
+        if other:
+            raise DomainError(
+                409,
+                f"Cannot set CNAME at '{fqdn}' because a {other['record_type']} record already exists with that name.",
+            )
+    else:
+        cname = conn.execute(
+            f"SELECT id FROM dns_records WHERE zone_id = ? AND name = ? AND record_type = 'CNAME'{exclude_clause}",
+            [zone_id, fqdn, *extra_params],
+        ).fetchone()
+        if cname:
+            raise DomainError(
+                409,
+                f"Cannot set {rtype} at '{fqdn}' because a CNAME record already exists with that name.",
+            )
+
+
 def create_dns_record(
     zone_id: str,
     name: str,
@@ -434,26 +467,7 @@ def create_dns_record(
                 f"A {rtype} record for '{fqdn}' already exists in this hosted zone.",
             )
 
-        if rtype == "CNAME":
-            other = conn.execute(
-                "SELECT record_type FROM dns_records WHERE zone_id = ? AND name = ? AND record_type != 'CNAME'",
-                (zone_id, fqdn),
-            ).fetchone()
-            if other:
-                raise DomainError(
-                    409,
-                    f"Cannot create CNAME at '{fqdn}' because a {other['record_type']} record already exists with that name.",
-                )
-        else:
-            cname = conn.execute(
-                "SELECT id FROM dns_records WHERE zone_id = ? AND name = ? AND record_type = 'CNAME'",
-                (zone_id, fqdn),
-            ).fetchone()
-            if cname:
-                raise DomainError(
-                    409,
-                    f"Cannot create {rtype} at '{fqdn}' because a CNAME record already exists with that name.",
-                )
+        _assert_cname_exclusivity(conn, zone_id, fqdn, rtype)
 
         cur = conn.execute(
             """
@@ -539,6 +553,10 @@ def update_dns_record(
                 f"Another {next_rtype} record for '{fqdn}' already exists in this hosted zone.",
             )
 
+        _assert_cname_exclusivity(
+            conn, zone_id, fqdn, next_rtype, exclude_record_id=record_id
+        )
+
         conn.execute(
             """
             UPDATE dns_records
@@ -585,6 +603,8 @@ def bulk_delete_dns_records(
     """Delete selected non-default records. Returns (deleted_count, skipped_default_count)."""
     zone = get_hosted_zone(zone_id, db_path=db_path)
     unique_ids = list(dict.fromkeys(record_ids))
+    if not unique_ids:
+        raise DomainError(400, "No record IDs provided.")
     placeholders = ",".join("?" for _ in unique_ids)
 
     with get_connection(db_path) as conn:
@@ -617,6 +637,8 @@ def bulk_update_dns_records_ttl(
 ) -> int:
     get_hosted_zone(zone_id, db_path=db_path)
     unique_ids = list(dict.fromkeys(record_ids))
+    if not unique_ids:
+        raise DomainError(400, "No record IDs provided.")
     placeholders = ",".join("?" for _ in unique_ids)
     now = _utc_now()
     with get_connection(db_path) as conn:
