@@ -45,6 +45,17 @@ async def domain_error_handler(_request, exc: DomainError):
     )
 
 
+@app.get("/", tags=["System"])
+def root():
+    """Root endpoint providing API metadata and documentation links."""
+    return {
+        "service": APP_TITLE,
+        "version": APP_VERSION,
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 def health_check():
     """Health check endpoint verifying SQLite database connectivity."""
