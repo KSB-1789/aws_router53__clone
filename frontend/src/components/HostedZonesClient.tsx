@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Copy,
   Globe,
+  Info,
   Keyboard,
   Lock,
   RefreshCw,
@@ -62,6 +63,7 @@ export function HostedZonesClient() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [wakingBackend, setWakingBackend] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,6 +112,7 @@ export function HostedZonesClient() {
   const fetchZones = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const slowTimer = setTimeout(() => setWakingBackend(true), 2000);
     try {
       const res = await api.listHostedZones({
         search: debouncedSearch,
@@ -132,6 +135,8 @@ export function HostedZonesClient() {
           : "Failed to load hosted zones. Check that FastAPI backend is running."
       );
     } finally {
+      clearTimeout(slowTimer);
+      setWakingBackend(false);
       setLoading(false);
     }
   }, [debouncedSearch, zoneTypeFilter, sortBy, sortDir, page, pageSize]);
@@ -559,6 +564,15 @@ export function HostedZonesClient() {
               </div>
             </div>
           </div>
+
+          {wakingBackend && (
+            <div className="m-4 p-3 rounded-lg border border-[#0972d3] bg-[#f2f8fd] dark:bg-[#152433] flex items-start gap-2 text-xs text-[#000716] dark:text-[#eaeded]">
+              <Info className="w-4 h-4 mt-[1px] shrink-0 text-[#0972d3] dark:text-[#539fe5]" />
+              <span>
+                Initializing DNS control plane service — initial cold start may take ~30 seconds.
+              </span>
+            </div>
+          )}
 
           {error && (
             <div className="m-4 p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] text-xs text-[#d91515] dark:text-[#ff8a8a]">

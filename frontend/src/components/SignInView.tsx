@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { Info } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useConsole } from "@/context/ConsoleContext";
 import { AwsTopBarLogo } from "@/components/AwsIcons";
@@ -12,12 +13,39 @@ export function SignInView() {
   const [identity, setIdentity] = useState("karanveer-admin");
   const [password, setPassword] = useState("••••••••••••");
   const [loading, setLoading] = useState(false);
+  const [wakingUp, setWakingUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Pre-warm Render backend on mount; show notice if cold-starting (>1.8s)
+  useEffect(() => {
+    let active = true;
+    const slowTimer = setTimeout(() => {
+      if (active) setWakingUp(true);
+    }, 1800);
+
+    api
+      .health()
+      .then(() => {
+        if (active) setWakingUp(false);
+      })
+      .catch(() => {
+        // Ignore transient wake-up failure; submit handler reports real errors
+      })
+      .finally(() => {
+        clearTimeout(slowTimer);
+      });
+
+    return () => {
+      active = false;
+      clearTimeout(slowTimer);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    const slowTimer = setTimeout(() => setWakingUp(true), 1800);
     try {
       const session = await api.login({
         mode,
@@ -25,6 +53,7 @@ export function SignInView() {
         email_or_username: identity,
         password,
       });
+      setWakingUp(false);
       signIn(session);
     } catch (err) {
       setError(
@@ -33,6 +62,7 @@ export function SignInView() {
           : "Unable to connect to Route 53 backend API. Verify the FastAPI server is running."
       );
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
     }
   };
@@ -40,8 +70,10 @@ export function SignInView() {
   const handleDemoSignIn = async () => {
     setError(null);
     setLoading(true);
+    const slowTimer = setTimeout(() => setWakingUp(true), 1800);
     try {
       const session = await api.login({ mode: "demo" });
+      setWakingUp(false);
       signIn(session);
     } catch {
       signIn({
@@ -56,6 +88,7 @@ export function SignInView() {
         permissions: ["route53:*"],
       });
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
     }
   };
@@ -127,6 +160,15 @@ export function SignInView() {
           </label>
         </div>
 
+        {wakingUp && (
+          <div className="mb-4 p-3 rounded-lg border border-[#0972d3] bg-[#f2f8fd] dark:bg-[#152433] flex items-start gap-2 text-xs text-[#000716] dark:text-[#eaeded]">
+            <Info className="w-4 h-4 mt-[1px] shrink-0 text-[#0972d3] dark:text-[#539fe5]" />
+            <span>
+              Initializing DNS control plane service — initial cold start may take ~30 seconds.
+            </span>
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 p-3 rounded border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] text-xs text-[#d91515] dark:text-[#ff8a8a]">
             {error}
@@ -173,7 +215,7 @@ export function SignInView() {
             disabled={loading}
             className="w-full py-2 px-4 rounded-full font-bold text-xs bg-[#ec7211] hover:bg-[#eb5f07] dark:bg-[#ff9900] dark:hover:bg-[#ec7211] text-white dark:text-[#0f141a] transition-colors disabled:opacity-60 cursor-pointer"
           >
-            {loading ? "Signing in..." : "Sign in"}
+            {loading ? (wakingUp ? "Waking backend..." : "Signing in...") : "Sign in"}
           </button>
 
           <button
