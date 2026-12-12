@@ -25,8 +25,8 @@ export const RECORD_TYPE_GUIDES: Record<CreatableRecordType, RecordTypeGuide> = 
   A: {
     label: "A – Routes traffic to an IPv4 address and some AWS resources",
     summary: "Maps a domain or subdomain to one or more IPv4 addresses.",
-    formatHint: "Enter one IPv4 address per line (e.g., 192.0.2.44).",
-    placeholder: "192.0.2.44\n192.0.2.45",
+    formatHint: "Enter IPv4 addresses on separate lines. Example: 192.0.2.1",
+    placeholder: "192.0.2.1\n192.0.2.2",
     supportsMultiple: true,
     exampleName: "api",
   },

@@ -4,24 +4,25 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Clock,
   Copy,
   Download,
-  Edit3,
   FileCode2,
   Globe,
   Info,
+  Keyboard,
   Lock,
-  Plus,
   RefreshCw,
   Search,
-  Trash2,
+  Settings,
   Upload,
+  X,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -31,6 +32,7 @@ import {
 } from "@/lib/recordGuidance";
 import { useConsole } from "@/context/ConsoleContext";
 import { ConsoleShell } from "@/components/ConsoleShell";
+import { CloudscapeSelect } from "@/components/CloudscapeSelect";
 import { Modal } from "@/components/Modal";
 import type {
   CreatableRecordType,
@@ -66,6 +68,12 @@ const TYPE_BADGE_STYLES: Record<string, string> = {
   SOA: "bg-[#eaeded] text-[#5f6b7a] dark:bg-[#232f3e] dark:text-[#9ba7b6]",
 };
 
+const SECONDARY_PILL_BTN =
+  "px-4 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#16202c] border border-[#5f6b7a] text-[#000716] dark:border-[#8d99a8] dark:text-[#eaeded] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] disabled:border-[#9ba7b6] disabled:text-[#9ba7b6] dark:disabled:border-[#3d4d5e] dark:disabled:text-[#5f6b7a] disabled:hover:bg-white dark:disabled:hover:bg-[#16202c] disabled:cursor-not-allowed transition-colors cursor-pointer";
+
+const PRIMARY_PILL_BTN =
+  "px-5 py-1.5 rounded-full text-xs font-bold bg-[#ec7211] hover:bg-[#eb5f07] dark:bg-[#ff9900] dark:hover:bg-[#ec7211] text-white dark:text-[#0f141a] transition-colors cursor-pointer";
+
 function toRelativeName(fqdn: string, domain: string): string {
   if (fqdn === domain) return "";
   if (fqdn.endsWith(`.${domain}`)) {
@@ -83,11 +91,18 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
   const [zoneError, setZoneError] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [nameServers, setNameServers] = useState<string[]>([]);
+  const [soaRecordValue, setSoaRecordValue] = useState<string>("");
+  const [copiedZoneId, setCopiedZoneId] = useState(false);
+
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ioMenuOpen, setIoMenuOpen] = useState(false);
 
   const [records, setRecords] = useState<DNSRecord[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [recordsLoading, setRecordsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Search, filter, pagination
   const [search, setSearch] = useState("");
@@ -99,8 +114,8 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
   // Selection
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
-  // Record Create/Edit Modal
-  const [recordModalOpen, setRecordModalOpen] = useState(false);
+  // Record Create/Edit Split-Panel Drawer
+  const [recordDrawerOpen, setRecordDrawerOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<DNSRecord | null>(null);
   const [recNameInput, setRecNameInput] = useState("");
   const [recType, setRecType] = useState<CreatableRecordType>("A");
@@ -113,7 +128,9 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
 
   // Delete / Bulk modals
   const [deleteRecordTarget, setDeleteRecordTarget] = useState<DNSRecord | null>(null);
+  const [deleteRecConfirmText, setDeleteRecConfirmText] = useState("");
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDelConfirmText, setBulkDelConfirmText] = useState("");
   const [bulkTtlOpen, setBulkTtlOpen] = useState(false);
   const [bulkTtlValue, setBulkTtlValue] = useState(300);
 
@@ -137,6 +154,17 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
   const [exportLoading, setExportLoading] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const ioMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (ioMenuRef.current && !ioMenuRef.current.contains(e.target as Node)) {
+        setIoMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -150,13 +178,20 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     setZoneLoading(true);
     setZoneError(null);
     try {
-      const [z, nsRes] = await Promise.all([
+      const [z, nsRes, soaRes] = await Promise.all([
         api.getHostedZone(zoneId),
         api.listRecords(zoneId, { record_type: "NS", page: 1, page_size: 10 }),
+        api.listRecords(zoneId, { record_type: "SOA", page: 1, page_size: 5 }),
       ]);
       setZone(z);
-      const apexNs = nsRes.items.find((r) => r.name === z.domain_name && r.record_type === "NS");
+      const apexNs = nsRes.items.find(
+        (r) => r.name === z.domain_name && r.record_type === "NS"
+      );
       setNameServers(apexNs?.values || []);
+      const apexSoa = soaRes.items.find(
+        (r) => r.name === z.domain_name && r.record_type === "SOA"
+      );
+      setSoaRecordValue(apexSoa?.values[0] || "");
     } catch (err) {
       setZoneError(
         err instanceof ApiError ? err.message : "Failed to load hosted zone."
@@ -214,7 +249,18 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     };
   }, [loadRecords]);
 
-  const openCreateRecordModal = useCallback(() => {
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    setSelectedIds([]);
+    await Promise.all([
+      loadZone(),
+      loadRecords(),
+      new Promise((resolve) => setTimeout(resolve, 350)),
+    ]);
+    setIsRefreshing(false);
+  };
+
+  const openCreateRecordDrawer = useCallback(() => {
     setEditingRecord(null);
     setRecNameInput("");
     setRecType("A");
@@ -223,12 +269,18 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     setRecIsAlias(false);
     setRecAliasTarget("");
     setRecError(null);
-    setRecordModalOpen(true);
+    setRecordDrawerOpen(true);
   }, []);
 
-  // Keyboard shortcuts: '/' search, 'n' create record
+  // Keyboard shortcuts: '/' search, 'n' create record, 'Esc' closes drawer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && recordDrawerOpen) {
+        e.preventDefault();
+        setRecordDrawerOpen(false);
+        return;
+      }
+
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       const isTyping =
         tag === "input" ||
@@ -237,14 +289,15 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         (e.target as HTMLElement | null)?.isContentEditable;
       if (isTyping) return;
       if (
-        recordModalOpen ||
+        recordDrawerOpen ||
         deleteRecordTarget ||
         bulkDeleteOpen ||
         bulkTtlOpen ||
         editZoneOpen ||
         deleteZoneOpen ||
         importOpen ||
-        exportOpen
+        exportOpen ||
+        shortcutsModalOpen
       ) {
         return;
       }
@@ -254,14 +307,14 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         searchRef.current?.focus();
       } else if (e.key.toLowerCase() === "n" && zone) {
         e.preventDefault();
-        openCreateRecordModal();
+        openCreateRecordDrawer();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     zone,
-    recordModalOpen,
+    recordDrawerOpen,
     deleteRecordTarget,
     bulkDeleteOpen,
     bulkTtlOpen,
@@ -269,10 +322,11 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     deleteZoneOpen,
     importOpen,
     exportOpen,
-    openCreateRecordModal,
+    shortcutsModalOpen,
+    openCreateRecordDrawer,
   ]);
 
-  const openEditRecordModal = (rec: DNSRecord) => {
+  const openEditRecordDrawer = (rec: DNSRecord) => {
     if (rec.record_type === "SOA") return;
     setEditingRecord(rec);
     setRecNameInput(zone ? toRelativeName(rec.name, zone.domain_name) : rec.name);
@@ -282,7 +336,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     setRecIsAlias(rec.is_alias);
     setRecAliasTarget(rec.alias_target || "");
     setRecError(null);
-    setRecordModalOpen(true);
+    setRecordDrawerOpen(true);
   };
 
   const resolvedFqdnPreview = useMemo(() => {
@@ -346,7 +400,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
           title: `Record ${created.name} (${created.record_type}) created.`,
         });
       }
-      setRecordModalOpen(false);
+      setRecordDrawerOpen(false);
       await Promise.all([loadZone(), loadRecords()]);
     } catch (err) {
       setRecError(
@@ -357,8 +411,15 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     }
   };
 
-  const handleDeleteRecord = async () => {
-    if (!deleteRecordTarget) return;
+  const isDeleteRecordConfirmed = Boolean(
+    deleteRecordTarget &&
+      (deleteRecConfirmText.trim().toLowerCase() === "delete" ||
+        deleteRecConfirmText.trim().toLowerCase() === deleteRecordTarget.name)
+  );
+
+  const handleDeleteRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteRecordTarget || !isDeleteRecordConfirmed) return;
     setSubmitting(true);
     try {
       await api.deleteRecord(zoneId, deleteRecordTarget.id);
@@ -367,6 +428,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         title: `Deleted ${deleteRecordTarget.record_type} record for ${deleteRecordTarget.name}.`,
       });
       setDeleteRecordTarget(null);
+      setSelectedIds([]);
       await Promise.all([loadZone(), loadRecords()]);
     } catch (err) {
       notify({
@@ -379,7 +441,11 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     }
   };
 
-  const handleBulkDelete = async () => {
+  const isBulkDeleteConfirmed = bulkDelConfirmText.trim().toLowerCase() === "delete";
+
+  const handleBulkDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isBulkDeleteConfirmed) return;
     setSubmitting(true);
     try {
       const res = await api.bulkDeleteRecords(zoneId, selectedIds);
@@ -530,16 +596,15 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
     }
   };
 
+  const isZoneDeleteConfirmed = Boolean(
+    zone &&
+      (deleteZoneConfirm.trim().toLowerCase() === "delete" ||
+        deleteZoneConfirm.trim().toLowerCase() === zone.domain_name)
+  );
+
   const handleZoneDeleteConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!zone) return;
-    if (
-      deleteZoneConfirm.trim() !== "delete" &&
-      deleteZoneConfirm.trim().toLowerCase() !== zone.domain_name
-    ) {
-      setZoneModalError(`Type "delete" or "${zone.domain_name}" to confirm.`);
-      return;
-    }
+    if (!zone || !isZoneDeleteConfirmed) return;
     setSubmitting(true);
     try {
       await api.deleteHostedZone(zone.id);
@@ -548,7 +613,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         title: `Hosted zone "${zone.domain_name}" deleted.`,
       });
       refreshAwsContext();
-      router.push("/hosted-zones");
+      router.push("/route53/hosted-zones");
     } catch (err) {
       setZoneModalError(
         err instanceof ApiError ? err.message : "Failed to delete hosted zone."
@@ -578,25 +643,35 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
 
   const guide = RECORD_TYPE_GUIDES[recType];
 
+  const selectedRecords = records.filter((r) => selectedIds.includes(r.id));
+  const selectedSingleRecord =
+    selectedRecords.length === 1 ? selectedRecords[0] : null;
+  const hasSelectedDefaultRecord = selectedRecords.some((r) => r.is_default);
+
+  const canEditSelected =
+    Boolean(selectedSingleRecord) && selectedSingleRecord?.record_type !== "SOA";
+
+  const canDeleteSelected = selectedRecords.some((r) => !r.is_default);
+
   if (zoneError) {
     return (
       <ConsoleShell
         breadcrumbs={[
-          { label: "Hosted zones", href: "/hosted-zones" },
+          { label: "Hosted zones", href: "/route53/hosted-zones" },
           { label: zoneId },
         ]}
       >
-        <div className="bg-white dark:bg-[#16202c] border border-[#d91515] rounded p-6 space-y-3">
+        <div className="bg-white dark:bg-[#16202c] border border-[#d91515] rounded-lg p-6 space-y-3">
           <h1 className="text-lg font-bold text-[#d91515] dark:text-[#ff8a8a]">
             Unable to load hosted zone
           </h1>
           <p className="text-xs text-[#5f6b7a] dark:text-[#9ba7b6]">{zoneError}</p>
           <Link
-            href="/hosted-zones"
+            href="/route53/hosted-zones"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0972d3] dark:text-[#539fe5] hover:underline"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Hosted zones
+            <span>Back to Hosted zones</span>
           </Link>
         </div>
       </ConsoleShell>
@@ -606,40 +681,64 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
   return (
     <ConsoleShell
       breadcrumbs={[
-        { label: "Hosted zones", href: "/hosted-zones" },
+        { label: "Hosted zones", href: "/route53/hosted-zones" },
         { label: zone?.domain_name || zoneId },
       ]}
+      infoTitle={zone?.domain_name || "Hosted zone"}
+      infoDescription="Manage DNS resource record sets for this hosted zone. Default apex NS and SOA records are created automatically."
     >
       <div className="space-y-4">
         {/* Top Page Title Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <Link
-                href="/hosted-zones"
-                className="p-1 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] hover:bg-white dark:hover:bg-[#16202c]"
-                title="Back to Hosted zones"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </Link>
-              <h1 className="text-xl font-bold tracking-tight">
-                {zoneLoading ? "Loading..." : zone?.domain_name}
-              </h1>
-              {zone && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#e7f3ff] dark:bg-[#15293f] text-[#0972d3] dark:text-[#7bbef9]">
-                  {zone.zone_type === "Public" ? (
-                    <Globe className="w-3 h-3" />
-                  ) : (
-                    <Lock className="w-3 h-3" />
-                  )}
-                  {zone.zone_type}
-                </span>
-              )}
-            </div>
+          <div className="inline-flex items-center gap-2.5 flex-wrap">
+            <Link
+              href="/route53/hosted-zones"
+              className="p-1.5 rounded-full border border-[#d5dbdb] dark:border-[#3d4d5e] bg-white dark:bg-[#16202c] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d]"
+              title="Back to Hosted zones"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <h1 className="text-[20px] font-bold tracking-tight text-[#000716] dark:text-[#eaeded]">
+              {zoneLoading ? "Loading..." : zone?.domain_name}
+            </h1>
           </div>
 
           {zone && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteZoneConfirm("");
+                  setZoneModalError(null);
+                  setDeleteZoneOpen(true);
+                }}
+                className={SECONDARY_PILL_BTN}
+              >
+                Delete zone
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Top Card: Collapsible "Hosted zone details" (4-col grid with 1px solid #e9ebed vertical dividers + Edit button in card header) */}
+        <section className="bg-white dark:bg-[#16202c] border border-[#d5dbdb] dark:border-[#2a3848] rounded-lg shadow-none overflow-hidden">
+          <div className="px-5 py-3 bg-[#fafafa] dark:bg-[#121a24] border-b border-[#e9ebed] dark:border-[#2a3848] flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((o) => !o)}
+              className="inline-flex items-center gap-2 text-left cursor-pointer"
+            >
+              {detailsOpen ? (
+                <ChevronUp className="w-4 h-4 text-[#5f6b7a] shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#5f6b7a] shrink-0" />
+              )}
+              <span className="text-sm font-bold text-[#000716] dark:text-[#eaeded]">
+                Hosted zone details
+              </span>
+            </button>
+
+            {zone && (
               <button
                 type="button"
                 onClick={() => {
@@ -648,250 +747,380 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                   setZoneModalError(null);
                   setEditZoneOpen(true);
                 }}
-                className="px-3 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#16202c] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] cursor-pointer"
+                className={SECONDARY_PILL_BTN}
               >
-                Edit hosted zone
+                Edit
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteZoneConfirm("");
-                  setZoneModalError(null);
-                  setDeleteZoneOpen(true);
-                }}
-                className="px-3 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#16202c] hover:bg-[#fdf3f3] dark:hover:bg-[#2c1518] hover:text-[#d91515] hover:border-[#d91515] cursor-pointer"
-              >
-                Delete zone
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Collapsible Hosted Zone Details Summary Card */}
-        <section className="bg-white dark:bg-[#16202c] border border-[#d5dbdb] dark:border-[#2a3848] rounded shadow-xs overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setDetailsOpen((o) => !o)}
-            className="w-full px-4 py-3 bg-[#fafafa] dark:bg-[#121a24] border-b border-[#eaeded] dark:border-[#2a3848] flex items-center justify-between text-left cursor-pointer"
-          >
-            <span className="text-sm font-bold flex items-center gap-2">
-              {detailsOpen ? (
-                <ChevronUp className="w-4 h-4 text-[#5f6b7a]" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#5f6b7a]" />
-              )}
-              Hosted zone details
-            </span>
-            <span className="text-xs font-mono text-[#5f6b7a] dark:text-[#9ba7b6]">
-              {zone?.id}
-            </span>
-          </button>
+            )}
+          </div>
 
           {detailsOpen && zone && (
-            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-              <div>
-                <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
-                  Hosted zone name
+            <div className="divide-y divide-[#e9ebed] dark:divide-[#2a3848] text-xs">
+              {/* 4-Column Key-Value Grid with vertical dividers */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#e9ebed] dark:divide-[#2a3848]">
+                <div className="p-4">
+                  <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
+                    Hosted zone name
+                  </div>
+                  <div className="font-bold text-[#000716] dark:text-[#eaeded]">
+                    {zone.domain_name}
+                  </div>
                 </div>
-                <div className="font-semibold">{zone.domain_name}</div>
-              </div>
-              <div>
-                <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
-                  Hosted zone ID
+
+                <div className="p-4">
+                  <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
+                    Type
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 font-medium">
+                    {zone.zone_type === "Public" ? (
+                      <Globe className="w-3.5 h-3.5 text-[#5f6b7a] dark:text-[#9ba7b6] shrink-0" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[#5f6b7a] dark:text-[#9ba7b6] shrink-0" />
+                    )}
+                    <span>{zone.zone_type}</span>
+                  </div>
                 </div>
-                <div className="font-mono flex items-center gap-1.5">
-                  <span>{zone.id}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(zone.id);
-                      notify({
-                        type: "info",
-                        title: "Copied Zone ID",
-                        message: zone.id,
-                      });
-                    }}
-                    className="text-[#0972d3] dark:text-[#539fe5] cursor-pointer"
-                    title="Copy ID"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
+
+                <div className="p-4">
+                  <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
+                    Record count
+                  </div>
+                  <div className="font-mono font-bold">{zone.record_count}</div>
                 </div>
-              </div>
-              <div>
-                <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
-                  Type &amp; Record count
-                </div>
-                <div>
-                  {zone.zone_type} · <strong className="font-mono">{zone.record_count}</strong> records
-                </div>
-              </div>
-              <div>
-                <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
-                  Created date
-                </div>
-                <div className="font-mono text-[11px]">
-                  {new Date(zone.created_at).toLocaleString()}
-                </div>
-              </div>
-              <div className="sm:col-span-2">
-                <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
-                  Comment
-                </div>
-                <div>{zone.comment || "–"}</div>
-              </div>
-              {nameServers.length > 0 && (
-                <div className="sm:col-span-2">
-                  <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1 flex items-center gap-2">
-                    <span>Name servers</span>
+
+                <div className="p-4">
+                  <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
+                    Hosted zone ID
+                  </div>
+                  <div className="font-mono inline-flex items-center gap-2 relative">
+                    <span>{zone.id}</span>
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard?.writeText(nameServers.join("\n"));
-                        notify({
-                          type: "info",
-                          title: "Name servers copied",
-                          message: `${nameServers.length} authoritative AWS name servers copied.`,
-                        });
+                        navigator.clipboard?.writeText(zone.id);
+                        setCopiedZoneId(true);
+                        setTimeout(() => setCopiedZoneId(false), 1800);
                       }}
-                      className="text-[#0972d3] dark:text-[#539fe5] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      className="text-[#0972d3] dark:text-[#539fe5] hover:text-[#033160] inline-flex items-center gap-1 cursor-pointer"
+                      title="Copy Hosted Zone ID"
                     >
-                      <Copy className="w-3 h-3" /> Copy all
+                      {copiedZoneId ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#037f0c]" />
+                          <span className="font-sans text-[11px] font-semibold text-[#037f0c]">
+                            Copied
+                          </span>
+                        </>
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 font-mono text-[11px]">
-                    {nameServers.map((ns) => (
-                      <div key={ns}>{ns}</div>
-                    ))}
-                  </div>
                 </div>
-              )}
-              {zone.zone_type === "Private" && (
-                <div className="sm:col-span-2">
+              </div>
+
+              {/* Full-width Comment Row + Authority Summary */}
+              <div className="px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-4">
                   <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
-                    Associated VPC (Mocked)
+                    Comment
                   </div>
-                  <div className="font-mono">
-                    {zone.vpc_id} ({zone.vpc_region})
-                  </div>
+                  <div>{zone.comment || "–"}</div>
+                  {zone.zone_type === "Private" && (
+                    <div className="mt-2 font-mono text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
+                      VPC: {zone.vpc_id} ({zone.vpc_region})
+                    </div>
+                  )}
                 </div>
-              )}
+
+                {nameServers.length > 0 && (
+                  <div className="lg:col-span-4">
+                    <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1 flex items-center gap-2">
+                      <span>Name servers</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(nameServers.join("\n"));
+                          notify({
+                            type: "info",
+                            title: "Name servers copied",
+                            message: `${nameServers.length} authoritative AWS name servers copied.`,
+                          });
+                        }}
+                        className="ml-2 text-[#0972d3] dark:text-[#539fe5] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 font-mono text-[11px]">
+                      {nameServers.map((ns) => (
+                        <div key={ns}>{ns}</div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {soaRecordValue && (
+                  <div className="lg:col-span-4">
+                    <div className="text-[#5f6b7a] dark:text-[#9ba7b6] font-medium mb-1">
+                      SOA record
+                    </div>
+                    <div className="font-mono text-[11px] break-all">
+                      {soaRecordValue}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
 
-        {/* Records Table Card */}
-        <section className="bg-white dark:bg-[#16202c] border border-[#d5dbdb] dark:border-[#2a3848] rounded shadow-xs">
-          {/* Toolbar */}
-          <div className="px-4 py-3 border-b border-[#eaeded] dark:border-[#2a3848] flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+        {/* Bottom Card: Records (N) Table */}
+        <section className="bg-white dark:bg-[#16202c] border border-[#d5dbdb] dark:border-[#2a3848] rounded-lg shadow-none">
+          {/* Header & Right-Aligned Actions */}
+          <div className="px-5 py-3.5 border-b border-[#e9ebed] dark:border-[#2a3848] flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+            <h2 className="text-base font-bold text-[#000716] dark:text-[#eaeded]">
+              Records{" "}
+              <span className="font-normal text-[#5f6b7a] dark:text-[#9ba7b6]">
+                ({totalRecords})
+              </span>
+            </h2>
+
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-bold mr-2">
-                Records <span className="font-normal text-[#5f6b7a] dark:text-[#9ba7b6]">({totalRecords})</span>
-              </h2>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+                className="w-8 h-8 rounded-full bg-white dark:bg-[#16202c] border border-[#5f6b7a] text-[#000716] dark:border-[#879596] dark:text-[#eaeded] flex items-center justify-center hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] disabled:opacity-60 cursor-pointer"
+                title="Refresh"
+                aria-label="Refresh"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${
+                    isRefreshing || recordsLoading ? "animate-spin" : ""
+                  }`}
+                />
+              </button>
 
               <button
                 type="button"
-                onClick={loadRecords}
-                className="p-1.5 rounded border border-[#879596] dark:border-[#3d4d5e] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] cursor-pointer"
-                title="Refresh records"
+                disabled={!canEditSelected}
+                onClick={() => selectedSingleRecord && openEditRecordDrawer(selectedSingleRecord)}
+                className={SECONDARY_PILL_BTN}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${recordsLoading ? "animate-spin" : ""}`} />
+                Edit record
+              </button>
+
+              <button
+                type="button"
+                disabled={!canDeleteSelected}
+                onClick={() => {
+                  if (selectedSingleRecord && !selectedSingleRecord.is_default) {
+                    setDeleteRecConfirmText("");
+                    setDeleteRecordTarget(selectedSingleRecord);
+                  } else if (selectedIds.length > 0) {
+                    setBulkDelConfirmText("");
+                    setBulkDeleteOpen(true);
+                  }
+                }}
+                className={SECONDARY_PILL_BTN}
+              >
+                {selectedIds.length > 1
+                  ? `Delete records (${selectedIds.length})`
+                  : "Delete records"}
               </button>
 
               {selectedIds.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBulkTtlValue(300);
-                      setBulkTtlOpen(true);
-                    }}
-                    className="px-2.5 py-1.5 rounded text-xs font-semibold border border-[#0972d3] text-[#0972d3] dark:border-[#539fe5] dark:text-[#539fe5] hover:bg-[#f2f8fd] dark:hover:bg-[#1b2b3b] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    Bulk TTL ({selectedIds.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBulkDeleteOpen(true)}
-                    className="px-2.5 py-1.5 rounded text-xs font-semibold border border-[#d91515] text-[#d91515] dark:text-[#ff8a8a] hover:bg-[#fdf3f3] dark:hover:bg-[#2c1518] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Bulk delete ({selectedIds.length})
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkTtlValue(300);
+                    setBulkTtlOpen(true);
+                  }}
+                  className={SECONDARY_PILL_BTN}
+                >
+                  Bulk TTL ({selectedIds.length})
+                </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setBindContent("");
-                  setBindOverwrite(false);
-                  setImportResultSummary(null);
-                  setImportOpen(true);
-                }}
-                className="px-2.5 py-1.5 rounded text-xs font-semibold border border-[#879596] dark:border-[#3d4d5e] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] flex items-center gap-1.5 cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Import zone file
-              </button>
+              {/* BIND Import / Export Dropdown */}
+              <div className="relative" ref={ioMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIoMenuOpen((v) => !v)}
+                  className={`${SECONDARY_PILL_BTN} inline-flex items-center gap-1.5`}
+                >
+                  <span>Import / Export</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                </button>
+                {ioMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-52 rounded-lg bg-white dark:bg-[#16202c] border border-[#d5dbdb] dark:border-[#2a3848] shadow-lg py-1 z-30 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIoMenuOpen(false);
+                        setBindContent("");
+                        setBindOverwrite(false);
+                        setImportResultSummary(null);
+                        setImportOpen(true);
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#f2f8fd] dark:hover:bg-[#1f2d3d] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <span>Import BIND zone file</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIoMenuOpen(false);
+                        openExportModal("bind");
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#f2f8fd] dark:hover:bg-[#1f2d3d] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Export BIND zone</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIoMenuOpen(false);
+                        openExportModal("json");
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#f2f8fd] dark:hover:bg-[#1f2d3d] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <FileCode2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Export JSON</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
-                onClick={() => openExportModal("bind")}
-                className="px-2.5 py-1.5 rounded text-xs font-semibold border border-[#879596] dark:border-[#3d4d5e] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] flex items-center gap-1.5 cursor-pointer"
+                onClick={openCreateRecordDrawer}
+                className={PRIMARY_PILL_BTN}
               >
-                <Download className="w-3.5 h-3.5" />
-                Export
-              </button>
-
-              <button
-                type="button"
-                onClick={openCreateRecordModal}
-                className="px-3.5 py-1.5 rounded text-xs font-bold bg-[#ec7211] hover:bg-[#dd6b10] dark:bg-[#ff9900] dark:hover:bg-[#ec7211] text-white dark:text-[#0f141a] transition-colors flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
                 Create record
               </button>
             </div>
+          </div>
 
-            {/* Search & Type Filter */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 sm:w-64">
-                <Search className="w-3.5 h-3.5 text-[#5f6b7a] dark:text-[#9ba7b6] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {/* Subtle warning if root NS / SOA record is selected */}
+          {hasSelectedDefaultRecord && (
+            <div className="mx-5 mt-3 px-4 py-2.5 rounded-lg border border-[#0972d3] bg-[#f2f8fd] dark:bg-[#152433] flex items-start gap-2 text-xs text-[#000716] dark:text-[#eaeded]">
+              <Info className="w-4 h-4 mt-[1px] shrink-0 text-[#0972d3] dark:text-[#539fe5]" />
+              <span>
+                Default apex <strong>NS</strong> and <strong>SOA</strong> system records cannot be deleted individually. To remove them, delete the hosted zone.
+              </span>
+            </div>
+          )}
+
+          {/* Search, Type Filter & Table Controls Row */}
+          <div className="px-5 py-3 border-b border-[#e9ebed] dark:border-[#2a3848] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-3.5 h-3.5 text-[#5f6b7a] dark:text-[#9ba7b6] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   ref={searchRef}
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search record name or value..."
+                  placeholder="Filter records by name or value"
                   className="w-full h-8 pl-8 pr-3 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] text-xs focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
                 />
               </div>
 
-              <select
-                aria-label="Filter by record type"
+              <CloudscapeSelect
+                ariaLabel="Filter by record type"
                 value={typeFilter}
-                onChange={(e) => {
-                  setTypeFilter(e.target.value);
+                onChange={(val) => {
+                  setTypeFilter(val);
                   setPage(1);
                 }}
-                className="h-8 px-2.5 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] text-xs focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
+                className="w-40"
+                options={RECORD_FILTER_TYPES.map((t) => ({
+                  value: t,
+                  label: t === "ALL" ? "All record types" : t,
+                }))}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(true)}
+                className="p-1.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] text-[#5f6b7a] dark:text-[#9ba7b6] cursor-pointer"
+                title="Keyboard shortcuts"
+                aria-label="Open keyboard shortcuts"
               >
-                {RECORD_FILTER_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t === "ALL" ? "All record types" : t}
-                  </option>
-                ))}
-              </select>
+                <Keyboard className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-[#5f6b7a] dark:text-[#9ba7b6]">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="p-1 rounded hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-medium text-[#000716] dark:text-[#eaeded]">
+                {page}
+              </span>
+              <span>of {totalPages}</span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="p-1 rounded hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                aria-label="Next page"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              <span className="h-4 w-px bg-[#d5dbdb] dark:bg-[#2a3848] mx-1" />
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((v) => !v)}
+                  className="p-1.5 rounded hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] cursor-pointer"
+                  title="Preferences"
+                  aria-label="Table preferences"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                {settingsOpen && (
+                  <div className="absolute right-0 mt-1.5 w-48 rounded-lg bg-white dark:bg-[#16202c] border border-[#d5dbdb] dark:border-[#2a3848] shadow-lg p-3 z-30 text-xs space-y-2 text-[#000716] dark:text-[#eaeded]">
+                    <div className="font-bold">Page size</div>
+                    <CloudscapeSelect
+                      ariaLabel="Records per page"
+                      value={String(pageSize)}
+                      onChange={(val) => {
+                        setPageSize(Number(val));
+                        setPage(1);
+                        setSettingsOpen(false);
+                      }}
+                      className="w-full"
+                      options={[
+                        { value: "10", label: "10 records" },
+                        { value: "20", label: "20 records" },
+                        { value: "50", label: "50 records" },
+                      ]}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Records Table */}
+          {/* Exact 9-Column Records Table */}
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="bg-[#fafafa] dark:bg-[#121a24] border-b border-[#d5dbdb] dark:border-[#2a3848] text-[#5f6b7a] dark:text-[#9ba7b6]">
+                <tr className="bg-[#fafafa] dark:bg-[#121a24] border-b border-[#d5dbdb] dark:border-[#2a3848] text-[#5f6b7a] dark:text-[#9ba7b6] text-xs">
                   <th className="w-10 px-4 py-2.5">
                     <input
                       type="checkbox"
@@ -904,26 +1133,45 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                   <th className="px-3 py-2.5 font-bold">Record name</th>
                   <th className="px-3 py-2.5 font-bold">Type</th>
                   <th className="px-3 py-2.5 font-bold">Routing policy</th>
+                  <th className="px-3 py-2.5 font-bold">Differentiator</th>
                   <th className="px-3 py-2.5 font-bold">Alias</th>
                   <th className="px-3 py-2.5 font-bold">Value / Route traffic to</th>
                   <th className="px-3 py-2.5 font-bold">TTL (seconds)</th>
-                  <th className="px-3 py-2.5 font-bold text-right">Actions</th>
+                  <th className="px-3 py-2.5 font-bold">Health check ID</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#eaeded] dark:divide-[#2a3848]">
+              <tbody className="divide-y divide-[#e9ebed] dark:divide-[#2a3848]">
                 {recordsLoading && records.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-[#5f6b7a] dark:text-[#9ba7b6]">
+                    <td
+                      colSpan={9}
+                      className="px-4 py-10 text-center text-xs text-[#5f6b7a] dark:text-[#9ba7b6]"
+                    >
                       Loading DNS records...
                     </td>
                   </tr>
                 ) : records.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center">
-                      <div className="text-sm font-semibold mb-1">No matching records</div>
-                      <p className="text-xs text-[#5f6b7a] dark:text-[#9ba7b6]">
+                    <td colSpan={9} className="px-4 py-10 text-center">
+                      <div className="text-sm font-semibold mb-1">
+                        No matching records
+                      </div>
+                      <p className="text-xs text-[#5f6b7a] dark:text-[#9ba7b6] mb-3">
                         Adjust your search or record type filter, or create a new record.
                       </p>
+                      {(debouncedSearch || typeFilter !== "ALL") && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearch("");
+                            setTypeFilter("ALL");
+                            setPage(1);
+                          }}
+                          className={SECONDARY_PILL_BTN}
+                        >
+                          Clear filter
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -947,7 +1195,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                             className="rounded border-[#879596] accent-[#0972d3] cursor-pointer"
                           />
                         </td>
-                        <td className="px-3 py-3 font-mono text-[11px] font-semibold break-all">
+                        <td className="px-3 py-3 font-mono text-xs font-semibold break-all">
                           {rec.name}
                           {rec.is_default && (
                             <span className="ml-2 px-1.5 py-0.5 rounded bg-[#eaeded] dark:bg-[#232f3e] text-[10px] font-sans font-normal text-[#5f6b7a] dark:text-[#9ba7b6]">
@@ -964,53 +1212,31 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                             {rec.record_type}
                           </span>
                         </td>
-                        <td className="px-3 py-3">{rec.routing_policy}</td>
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-3 text-xs">
+                          {rec.routing_policy || "Simple"}
+                        </td>
+                        <td className="px-3 py-3 text-xs text-[#5f6b7a] dark:text-[#9ba7b6]">
+                          -
+                        </td>
+                        <td className="px-3 py-3 text-xs">
                           {rec.is_alias ? (
-                            <span className="text-[#1d8102] dark:text-[#7ce366] font-semibold">
+                            <span className="text-[#037f0c] dark:text-[#7ce366] font-semibold">
                               Yes
                             </span>
                           ) : (
                             <span className="text-[#5f6b7a] dark:text-[#9ba7b6]">No</span>
                           )}
                         </td>
-                        <td className="px-3 py-3 font-mono text-[11px] space-y-0.5 max-w-md break-all">
+                        <td className="px-3 py-3 font-mono text-xs space-y-0.5 max-w-md break-all">
                           {rec.values.map((v, i) => (
                             <div key={i}>{v}</div>
                           ))}
                         </td>
-                        <td className="px-3 py-3 font-mono">
-                          {rec.is_alias ? "–" : rec.ttl}
+                        <td className="px-3 py-3 font-mono text-xs">
+                          {rec.is_alias ? "-" : rec.ttl}
                         </td>
-                        <td className="px-3 py-3 text-right whitespace-nowrap">
-                          {rec.record_type === "SOA" ? (
-                            <span className="text-[#5f6b7a] dark:text-[#9ba7b6] italic text-[11px]">
-                              Managed
-                            </span>
-                          ) : (
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditRecordModal(rec)}
-                                className="text-[#0972d3] dark:text-[#539fe5] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                Edit
-                              </button>
-                              {!rec.is_default && (
-                                <>
-                                  <span className="text-[#d5dbdb] dark:text-[#3d4d5e]">|</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteRecordTarget(rec)}
-                                    className="text-[#d91515] dark:text-[#ff8a8a] hover:underline font-medium cursor-pointer"
-                                  >
-                                    Delete
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          )}
+                        <td className="px-3 py-3 text-xs text-[#5f6b7a] dark:text-[#9ba7b6]">
+                          -
                         </td>
                       </tr>
                     );
@@ -1019,273 +1245,315 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
               </tbody>
             </table>
           </div>
-
-          {/* Pagination */}
-          <div className="px-4 py-3 border-t border-[#eaeded] dark:border-[#2a3848] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-[#5f6b7a] dark:text-[#9ba7b6]">
-            <div className="flex items-center gap-2">
-              <span>
-                Page <strong className="text-[#16191f] dark:text-[#eaeded]">{page}</strong> of{" "}
-                <strong className="text-[#16191f] dark:text-[#eaeded]">{totalPages}</strong> ({totalRecords} records)
-              </span>
-              <select
-                aria-label="Records per page"
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setPage(1);
-                }}
-                className="h-7 px-2 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-              >
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
-              </select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] disabled:opacity-40 hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-2.5 py-1 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] disabled:opacity-40 hover:bg-[#f2f3f3] dark:hover:bg-[#1f2d3d] flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
-              >
-                Next
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
         </section>
       </div>
 
-      {/* Create / Edit DNS Record Modal */}
-      <Modal
-        open={recordModalOpen}
-        onClose={() => setRecordModalOpen(false)}
-        title={editingRecord ? "Edit record" : "Create record"}
-        subtitle={zone ? `Hosted zone: ${zone.domain_name} (${zone.id})` : undefined}
-        maxWidthClass="max-w-2xl"
-      >
-        <form onSubmit={handleRecordSubmit} className="space-y-4 text-xs">
-          {recError && (
-            <div className="p-3 rounded border border-[#d91515] bg-[#fdf3f3] dark:bg-[#2c1518] text-[#d91515] dark:text-[#ff8a8a]">
-              {recError}
-            </div>
-          )}
-
-          {/* Record Name with domain suffix context */}
-          <div>
-            <label className="block font-bold mb-1">Record name</label>
-            <div className="flex items-stretch">
-              <input
-                type="text"
-                autoFocus
-                value={recNameInput}
-                onChange={(e) => setRecNameInput(e.target.value)}
-                placeholder={`Leave blank or '@' for apex, or enter subdomain (e.g. ${guide.exampleName})`}
-                className="flex-1 px-3 py-2 rounded-l border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
-              />
-              <span className="px-3 py-2 rounded-r border border-l-0 border-[#879596] dark:border-[#3d4d5e] bg-[#f8f9fa] dark:bg-[#121a24] text-[#5f6b7a] dark:text-[#9ba7b6] font-mono flex items-center">
-                .{zone?.domain_name}
-              </span>
-            </div>
-            <div className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6] mt-1">
-              Resolves to: <code className="font-mono font-semibold text-[#16191f] dark:text-[#eaeded]">{resolvedFqdnPreview}</code>
-            </div>
-          </div>
-
-          {/* Record Type & Alias */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block font-bold mb-1">Record type</label>
-              <select
-                value={recType}
-                onChange={(e) => {
-                  setRecType(e.target.value as CreatableRecordType);
-                  setRecError(null);
-                }}
-                className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-              >
-                {CREATABLE_RECORD_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {RECORD_TYPE_GUIDES[t].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold mb-1">Routing policy</label>
-              <select
-                value="Simple"
-                disabled
-                className="w-full px-3 py-2 rounded border border-[#d5dbdb] dark:border-[#2a3848] bg-[#f8f9fa] dark:bg-[#121a24] text-[#5f6b7a]"
-              >
-                <option value="Simple">Simple routing</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Dynamic Field Guidance */}
-          <div className="p-3 rounded border border-[#0972d3]/30 bg-[#f2f8fd] dark:bg-[#152433] flex items-start gap-2.5">
-            <Info className="w-4 h-4 text-[#0972d3] dark:text-[#539fe5] shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <div className="font-semibold text-[#0972d3] dark:text-[#7bbef9]">
-                {recType} record guidance
+      {/* Full-Height Split-Panel Drawer for Create / Edit DNS Record */}
+      {recordDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/45"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingRecord ? "Edit record" : "Create record"}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRecordDrawerOpen(false);
+          }}
+        >
+          <div className="w-full max-w-2xl h-full bg-white dark:bg-[#16202c] border-l border-[#d5dbdb] dark:border-[#2a3848] shadow-2xl flex flex-col">
+            {/* Drawer Header */}
+            <div className="px-6 py-4 border-b border-[#e9ebed] dark:border-[#2a3848] bg-[#fafafa] dark:bg-[#121a24] flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-[18px] font-bold text-[#000716] dark:text-[#eaeded]">
+                  {editingRecord ? "Edit record" : "Create record"}
+                </h2>
+                <p className="text-xs text-[#5f6b7a] dark:text-[#9ba7b6] mt-0.5">
+                  Hosted zone: <strong className="font-mono">{zone?.domain_name}</strong> ({zone?.id})
+                </p>
               </div>
-              <p className="text-[11px] text-[#16191f] dark:text-[#d5dbdb]">
-                {guide.summary} {guide.formatHint}
-              </p>
-            </div>
-          </div>
-
-          {/* Alias Toggle + TTL */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-            <div className="p-3 rounded border border-[#eaeded] dark:border-[#2a3848] bg-[#fafafa] dark:bg-[#121a24]">
-              <label className="flex items-center justify-between cursor-pointer">
-                <span className="font-bold">Alias</span>
-                <input
-                  type="checkbox"
-                  checked={recIsAlias}
-                  onChange={(e) => setRecIsAlias(e.target.checked)}
-                  className="w-4 h-4 accent-[#0972d3] cursor-pointer"
-                />
-              </label>
-              <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6] mt-1">
-                Route traffic to an AWS CloudFront distribution, ALB, or S3 endpoint.
-              </p>
+              <button
+                type="button"
+                onClick={() => setRecordDrawerOpen(false)}
+                className="p-1.5 rounded hover:bg-[#eaeded] dark:hover:bg-[#1f2d3d] text-[#5f6b7a] dark:text-[#9ba7b6] cursor-pointer"
+                aria-label="Close drawer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div>
-              <label className="block font-bold mb-1">TTL (seconds: 60–86400)</label>
-              <input
-                type="number"
-                min={60}
-                max={86400}
-                disabled={recIsAlias}
-                value={recTtl}
-                onChange={(e) => setRecTtl(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] disabled:opacity-50 font-mono"
-              />
-              {!recIsAlias && (
-                <div className="flex gap-1.5 mt-1.5">
-                  {[60, 300, 3600, 86400].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setRecTtl(preset)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
-                        recTtl === preset
-                          ? "border-[#0972d3] bg-[#f2f8fd] text-[#0972d3] dark:bg-[#1b2b3b] dark:text-[#539fe5]"
-                          : "border-[#d5dbdb] dark:border-[#3d4d5e]"
-                      }`}
-                    >
-                      {preset}s
-                    </button>
-                  ))}
+            {/* Drawer Body */}
+            <form
+              onSubmit={handleRecordSubmit}
+              className="flex-1 flex flex-col min-h-0"
+            >
+              <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+                {recError && (
+                  <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2 text-[#d91515] dark:text-[#ff8a8a]">
+                    <AlertTriangle className="w-4 h-4 mt-[1px] shrink-0" />
+                    <span>{recError}</span>
+                  </div>
+                )}
+
+                {/* Record Name Split Input */}
+                <div className="p-4 rounded-lg border border-[#e9ebed] dark:border-[#2a3848] space-y-2">
+                  <label className="block font-bold text-sm">Record name</label>
+                  <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
+                    Enter a subdomain prefix, or leave blank for the zone apex record.
+                  </p>
+                  <div className="flex items-stretch">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={recNameInput}
+                      onChange={(e) => setRecNameInput(e.target.value)}
+                      placeholder={guide.exampleName === "@" ? "" : guide.exampleName}
+                      className="flex-1 px-3 py-2 rounded-l border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
+                    />
+                    <span className="px-3 py-2 rounded-r border border-l-0 border-[#879596] dark:border-[#3d4d5e] bg-[#f2f3f3] dark:bg-[#121a24] text-[#5f6b7a] dark:text-[#9ba7b6] font-mono flex items-center">
+                      .{zone?.domain_name}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
+                    Full DNS name:{" "}
+                    <code className="font-mono font-bold text-[#000716] dark:text-[#eaeded]">
+                      {resolvedFqdnPreview}
+                    </code>
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
 
-          {/* Value Input */}
-          {recIsAlias ? (
-            <div>
-              <label className="block font-bold mb-1">Alias target DNS endpoint</label>
-              <input
-                type="text"
-                required
-                value={recAliasTarget}
-                onChange={(e) => setRecAliasTarget(e.target.value)}
-                placeholder="d111111abcdef8.cloudfront.net"
-                className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono"
-              />
-            </div>
-          ) : (
-            <div>
-              <label className="block font-bold mb-1">
-                Value {guide.supportsMultiple ? "(one value per line)" : "(single value)"}
-              </label>
-              <textarea
-                rows={4}
-                required
-                value={recValuesText}
-                onChange={(e) => setRecValuesText(e.target.value)}
-                placeholder={guide.placeholder}
-                className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
-              />
+                {/* Record Type + Description */}
+                <div className="p-4 rounded-lg border border-[#e9ebed] dark:border-[#2a3848] space-y-3">
+                  <div>
+                    <label className="block font-bold text-sm mb-1">Record type</label>
+                    <CloudscapeSelect
+                      ariaLabel="Record type"
+                      value={recType}
+                      onChange={(val) => {
+                        setRecType(val as CreatableRecordType);
+                        setRecError(null);
+                      }}
+                      className="w-full"
+                      options={CREATABLE_RECORD_TYPES.map((t) => ({
+                        value: t,
+                        label: t,
+                        description: RECORD_TYPE_GUIDES[t].summary,
+                      }))}
+                    />
+                    <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6] mt-1.5">
+                      {guide.summary}
+                    </p>
+                  </div>
+
+                  {/* Alias Toggle */}
+                  <div className="pt-2 border-t border-[#e9ebed] dark:border-[#2a3848] flex items-center justify-between">
+                    <div>
+                      <div className="font-bold">Alias</div>
+                      <div className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6]">
+                        Route traffic directly to an AWS CloudFront, ALB, or S3 endpoint.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={recIsAlias}
+                      onChange={(e) => setRecIsAlias(e.target.checked)}
+                      aria-label="Alias record"
+                      className="w-4 h-4 accent-[#0972d3] cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Value Field + Dynamic Helper Text */}
+                <div className="p-4 rounded-lg border border-[#e9ebed] dark:border-[#2a3848] space-y-3">
+                  {recIsAlias ? (
+                    <div>
+                      <label className="block font-bold text-sm mb-1">
+                        Route traffic to (Alias endpoint)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={recAliasTarget}
+                        onChange={(e) => setRecAliasTarget(e.target.value)}
+                        placeholder="d111111abcdef8.cloudfront.net"
+                        className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block font-bold text-sm mb-1">Value</label>
+                      <textarea
+                        rows={5}
+                        required
+                        value={recValuesText}
+                        onChange={(e) => setRecValuesText(e.target.value)}
+                        placeholder={guide.placeholder}
+                        className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#0972d3]"
+                      />
+                      <p className="text-[11px] text-[#5f6b7a] dark:text-[#9ba7b6] mt-1">
+                        {guide.formatHint}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* TTL & Quick Presets + Routing Policy */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
+                    <div>
+                      <label className="block font-bold mb-1">
+                        TTL (seconds)
+                      </label>
+                      <input
+                        type="number"
+                        min={60}
+                        max={86400}
+                        disabled={recIsAlias}
+                        value={recTtl}
+                        onChange={(e) => setRecTtl(Number(e.target.value))}
+                        className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] disabled:opacity-50 font-mono"
+                      />
+                      {!recIsAlias && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {[
+                            { label: "1m (60)", val: 60 },
+                            { label: "5m (300)", val: 300 },
+                            { label: "1h (3600)", val: 3600 },
+                            { label: "24h (86400)", val: 86400 },
+                          ].map((p) => (
+                            <button
+                              key={p.val}
+                              type="button"
+                              onClick={() => setRecTtl(p.val)}
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono border cursor-pointer ${
+                                recTtl === p.val
+                                  ? "border-[#0972d3] bg-[#f2f8fd] text-[#0972d3] dark:bg-[#1b2b3b] dark:text-[#539fe5] font-bold"
+                                  : "border-[#d5dbdb] dark:border-[#3d4d5e]"
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block font-bold mb-1">Routing policy</label>
+                      <select
+                        value="Simple"
+                        disabled
+                        className="w-full px-3 py-2 rounded border border-[#d5dbdb] dark:border-[#2a3848] bg-[#f8f9fa] dark:bg-[#121a24] text-[#5f6b7a]"
+                      >
+                        <option value="Simple">Simple routing</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Drawer Footer */}
+              <div className="px-6 py-4 border-t border-[#e9ebed] dark:border-[#2a3848] bg-[#fafafa] dark:bg-[#121a24] flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRecordDrawerOpen(false)}
+                  className={SECONDARY_PILL_BTN}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className={PRIMARY_PILL_BTN}
+                >
+                  {submitting
+                    ? "Saving..."
+                    : editingRecord
+                    ? "Save changes"
+                    : "Create records"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      <Modal
+        open={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
+        title="Keyboard shortcuts"
+        subtitle="Navigate and manage DNS records quickly."
+      >
+        <div className="space-y-2.5 text-xs">
+          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
+            <span>Focus global AWS search</span>
+            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">Alt+S</kbd>
+          </div>
+          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
+            <span>Focus records filter</span>
+            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">/</kbd>
+          </div>
+          <div className="flex justify-between py-1.5 border-b border-[#e9ebed] dark:border-[#2a3848]">
+            <span>Open Create record drawer</span>
+            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">n</kbd>
+          </div>
+          <div className="flex justify-between py-1.5">
+            <span>Close modal / drawer</span>
+            <kbd className="px-2 py-0.5 rounded border border-[#d5dbdb] dark:border-[#3d4d5e] font-mono">Esc</kbd>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Single Record Confirmation Modal (type-to-confirm) */}
+      <Modal
+        open={Boolean(deleteRecordTarget)}
+        onClose={() => setDeleteRecordTarget(null)}
+        title="Delete record"
+      >
+        <form onSubmit={handleDeleteRecord} className="space-y-4 text-xs">
+          {deleteRecordTarget && (
+            <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
+              <div className="space-y-1">
+                <div className="font-bold">
+                  Deleting this DNS record can immediately impact live traffic.
+                </div>
+                <div>
+                  <strong className="font-mono">{deleteRecordTarget.name}</strong> ({deleteRecordTarget.record_type}):{" "}
+                  <code className="font-mono">{deleteRecordTarget.values.join(", ")}</code>
+                </div>
+              </div>
             </div>
           )}
 
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
+          <div>
+            <label className="block font-bold mb-1">
+              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
+            </label>
+            <input
+              type="text"
+              autoFocus
+              value={deleteRecConfirmText}
+              onChange={(e) => setDeleteRecConfirmText(e.target.value)}
+              placeholder="delete"
+              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
+            />
+          </div>
+
+          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
             <button
               type="button"
-              onClick={() => setRecordModalOpen(false)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
+              onClick={() => setDeleteRecordTarget(null)}
+              className={SECONDARY_PILL_BTN}
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-4 py-1.5 rounded font-bold bg-[#ec7211] hover:bg-[#dd6b10] dark:bg-[#ff9900] dark:hover:bg-[#ec7211] text-white dark:text-[#0f141a] cursor-pointer"
-            >
-              {submitting
-                ? "Saving..."
-                : editingRecord
-                ? "Save record"
-                : "Create record"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Delete Record Confirmation Modal */}
-      <Modal
-        open={Boolean(deleteRecordTarget)}
-        onClose={() => setDeleteRecordTarget(null)}
-        title="Delete record"
-        subtitle="This removes the DNS record from the hosted zone immediately."
-      >
-        <div className="space-y-4 text-xs">
-          {deleteRecordTarget && (
-            <div className="p-3 rounded border border-[#d91515]/40 bg-[#fdf3f3] dark:bg-[#2c1518] space-y-1">
-              <div>
-                Record name: <strong className="font-mono">{deleteRecordTarget.name}</strong>
-              </div>
-              <div>
-                Type: <strong className="font-mono">{deleteRecordTarget.record_type}</strong>
-              </div>
-              <div>
-                Values: <code className="font-mono">{deleteRecordTarget.values.join(", ")}</code>
-              </div>
-            </div>
-          )}
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
-            <button
-              type="button"
-              onClick={() => setDeleteRecordTarget(null)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleDeleteRecord}
-              className="px-4 py-1.5 rounded font-bold bg-[#d91515] hover:bg-[#b51212] text-white cursor-pointer"
+              disabled={!isDeleteRecordConfirmed || submitting}
+              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
             >
               {submitting ? "Deleting..." : "Delete"}
             </button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Bulk Delete Records Modal */}
@@ -1293,31 +1561,46 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
         open={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         title={`Delete ${selectedIds.length} records`}
-        subtitle="Default apex NS and SOA records are protected and will be skipped automatically."
       >
-        <div className="space-y-4 text-xs">
-          <p>
-            Confirm deleting <strong>{selectedIds.length}</strong> selected record(s) from{" "}
-            <strong className="font-mono">{zone?.domain_name}</strong>?
-          </p>
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
+        <form onSubmit={handleBulkDelete} className="space-y-4 text-xs">
+          <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
+            <span>
+              Deleting selected records from <strong className="font-mono">{zone?.domain_name}</strong> can impact live traffic. Default apex NS/SOA records are protected and skipped automatically.
+            </span>
+          </div>
+
+          <div>
+            <label className="block font-bold mb-1">
+              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> to confirm
+            </label>
+            <input
+              type="text"
+              autoFocus
+              value={bulkDelConfirmText}
+              onChange={(e) => setBulkDelConfirmText(e.target.value)}
+              placeholder="delete"
+              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
+            />
+          </div>
+
+          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
             <button
               type="button"
               onClick={() => setBulkDeleteOpen(false)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
+              className={SECONDARY_PILL_BTN}
             >
               Cancel
             </button>
             <button
-              type="button"
-              disabled={submitting}
-              onClick={handleBulkDelete}
-              className="px-4 py-1.5 rounded font-bold bg-[#d91515] hover:bg-[#b51212] text-white cursor-pointer"
+              type="submit"
+              disabled={!isBulkDeleteConfirmed || submitting}
+              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
             >
               {submitting ? "Deleting..." : "Delete selected"}
             </button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Bulk TTL Update Modal */}
@@ -1339,18 +1622,18 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
               className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a] font-mono"
             />
           </div>
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
+          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
             <button
               type="button"
               onClick={() => setBulkTtlOpen(false)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
+              className={SECONDARY_PILL_BTN}
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-1.5 rounded font-bold bg-[#ec7211] hover:bg-[#dd6b10] dark:bg-[#ff9900] text-white dark:text-[#0f141a] cursor-pointer"
+              className={PRIMARY_PILL_BTN}
             >
               {submitting ? "Updating..." : "Update TTL"}
             </button>
@@ -1377,7 +1660,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                 if (!file) return;
                 file.text().then((txt) => setBindContent(txt));
               }}
-              className="block w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-[#879596] file:text-xs file:font-semibold file:bg-[#fafafa] dark:file:bg-[#121a24] cursor-pointer"
+              className="block w-full text-xs file:mr-3 file:py-1.5 file:px-4 file:rounded-full file:border file:border-[#5f6b7a] file:text-xs file:font-bold file:bg-white dark:file:bg-[#16202c] cursor-pointer"
             />
           </div>
 
@@ -1404,23 +1687,23 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
           </label>
 
           {importResultSummary && (
-            <div className="p-3 rounded border border-[#0972d3]/30 bg-[#f2f8fd] dark:bg-[#152433]">
+            <div className="p-3 rounded-lg border border-[#0972d3] bg-[#f2f8fd] dark:bg-[#152433]">
               {importResultSummary}
             </div>
           )}
 
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
+          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
             <button
               type="button"
               onClick={() => setImportOpen(false)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
+              className={SECONDARY_PILL_BTN}
             >
               Close
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-1.5 rounded font-bold bg-[#ec7211] hover:bg-[#dd6b10] dark:bg-[#ff9900] text-white dark:text-[#0f141a] cursor-pointer"
+              className={PRIMARY_PILL_BTN}
             >
               {submitting ? "Importing..." : "Import records"}
             </button>
@@ -1437,7 +1720,7 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
       >
         <div className="space-y-4 text-xs">
           <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex rounded border border-[#d5dbdb] dark:border-[#3d4d5e] overflow-hidden">
+            <div className="inline-flex rounded-full border border-[#d5dbdb] dark:border-[#3d4d5e] overflow-hidden">
               {(["bind", "json"] as const).map((fmt) => (
                 <button
                   key={fmt}
@@ -1446,14 +1729,14 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                     setExportFormat(fmt);
                     loadExportPreview(fmt);
                   }}
-                  className={`px-3 py-1.5 font-semibold uppercase flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-4 py-1.5 font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer ${
                     exportFormat === fmt
                       ? "bg-[#0972d3] text-white"
                       : "bg-white dark:bg-[#0f141a]"
                   }`}
                 >
                   <FileCode2 className="w-3.5 h-3.5" />
-                  {fmt}
+                  <span>{fmt}</span>
                 </button>
               ))}
             </div>
@@ -1468,29 +1751,29 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
                     title: "Copied export to clipboard",
                   });
                 }}
-                className="px-3 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] flex items-center gap-1.5 cursor-pointer"
+                className={`${SECONDARY_PILL_BTN} inline-flex items-center gap-1.5`}
               >
                 <Copy className="w-3.5 h-3.5" />
-                Copy
+                <span>Copy</span>
               </button>
               <button
                 type="button"
                 onClick={downloadExport}
-                className="px-3 py-1.5 rounded font-bold bg-[#ec7211] dark:bg-[#ff9900] text-white dark:text-[#0f141a] flex items-center gap-1.5 cursor-pointer"
+                className={`${PRIMARY_PILL_BTN} inline-flex items-center gap-1.5`}
               >
                 <Download className="w-3.5 h-3.5" />
-                Download
+                <span>Download</span>
               </button>
             </div>
           </div>
 
-          <pre className="p-3 rounded border border-[#d5dbdb] dark:border-[#2a3848] bg-[#f8f9fa] dark:bg-[#0f141a] font-mono text-[11px] overflow-x-auto max-h-80">
+          <pre className="p-3 rounded-lg border border-[#d5dbdb] dark:border-[#2a3848] bg-[#f8f9fa] dark:bg-[#0f141a] font-mono text-[11px] overflow-x-auto max-h-80">
             {exportLoading ? "Generating export..." : exportPreview}
           </pre>
         </div>
       </Modal>
 
-      {/* Edit Zone Modal from detail page */}
+      {/* Edit Zone Modal from detail card */}
       <Modal
         open={editZoneOpen}
         onClose={() => setEditZoneOpen(false)}
@@ -1502,14 +1785,16 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
           )}
           <div>
             <label className="block font-bold mb-1">Zone Type</label>
-            <select
+            <CloudscapeSelect
+              ariaLabel="Zone Type"
               value={zoneTypeInput}
-              onChange={(e) => setZoneTypeInput(e.target.value as ZoneType)}
-              className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
-            >
-              <option value="Public">Public</option>
-              <option value="Private">Private</option>
-            </select>
+              onChange={(val) => setZoneTypeInput(val as ZoneType)}
+              className="w-full"
+              options={[
+                { value: "Public", label: "Public" },
+                { value: "Private", label: "Private" },
+              ]}
+            />
           </div>
           <div>
             <label className="block font-bold mb-1">Comment</label>
@@ -1520,18 +1805,18 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
               className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
             />
           </div>
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
+          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
             <button
               type="button"
               onClick={() => setEditZoneOpen(false)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
+              className={SECONDARY_PILL_BTN}
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-1.5 rounded font-bold bg-[#ec7211] dark:bg-[#ff9900] text-white dark:text-[#0f141a] cursor-pointer"
+              className={PRIMARY_PILL_BTN}
             >
               Save changes
             </button>
@@ -1543,40 +1828,49 @@ export function ZoneDetailClient({ zoneId }: { zoneId: string }) {
       <Modal
         open={deleteZoneOpen}
         onClose={() => setDeleteZoneOpen(false)}
-        title={`Delete hosted zone · ${zone?.domain_name || ""}`}
-        subtitle="Deletes this hosted zone and all associated DNS records."
+        title="Delete hosted zone"
       >
         <form onSubmit={handleZoneDeleteConfirm} className="space-y-4 text-xs">
+          <div className="p-3 rounded-lg border border-[#d91515] bg-[#fdf3f1] dark:bg-[#2c1518] flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 mt-[2px] shrink-0 text-[#d91515]" />
+            <span>
+              Deleting <strong className="font-mono">{zone?.domain_name}</strong> and all associated DNS records can immediately impact live traffic.
+            </span>
+          </div>
+
           {zoneModalError && (
             <div className="text-[#d91515] dark:text-[#ff8a8a]">{zoneModalError}</div>
           )}
+
           <div>
             <label className="block font-bold mb-1">
-              Type <code className="font-mono">delete</code> or{" "}
-              <code className="font-mono">{zone?.domain_name}</code> to confirm
+              Type <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">delete</code> or{" "}
+              <code className="font-mono px-1 py-0.5 bg-[#eaeded] dark:bg-[#232f3e] rounded">{zone?.domain_name}</code> to confirm
             </label>
             <input
               type="text"
+              autoFocus
               value={deleteZoneConfirm}
               onChange={(e) => setDeleteZoneConfirm(e.target.value)}
               placeholder="delete"
               className="w-full px-3 py-2 rounded border border-[#879596] dark:border-[#3d4d5e] bg-white dark:bg-[#0f141a]"
             />
           </div>
-          <div className="pt-2 flex justify-end gap-2 border-t border-[#eaeded] dark:border-[#2a3848]">
+
+          <div className="pt-2 flex justify-end gap-2 border-t border-[#e9ebed] dark:border-[#2a3848]">
             <button
               type="button"
               onClick={() => setDeleteZoneOpen(false)}
-              className="px-4 py-1.5 rounded font-semibold border border-[#879596] dark:border-[#3d4d5e] cursor-pointer"
+              className={SECONDARY_PILL_BTN}
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-4 py-1.5 rounded font-bold bg-[#d91515] text-white cursor-pointer"
+              disabled={!isZoneDeleteConfirmed || submitting}
+              className="px-5 py-1.5 rounded-full font-bold bg-[#d91515] hover:bg-[#b51212] disabled:bg-[#f2f3f3] disabled:text-[#9ba7b6] text-white disabled:cursor-not-allowed cursor-pointer"
             >
-              Delete hosted zone
+              {submitting ? "Deleting..." : "Delete hosted zone"}
             </button>
           </div>
         </form>

@@ -6,11 +6,11 @@
   --aws-bg-canvas: #f2f3f3;
   --aws-bg-surface: #ffffff;
   --aws-border: #d5dbdb;
-  --aws-text-primary: #16191f;
+  --aws-text-primary: #000716;
   --aws-text-secondary: #5f6b7a;
   --aws-link: #0972d3;
   --aws-cta: #ec7211;
-  --aws-cta-hover: #dd6b10;
+  --aws-cta-hover: #eb5f07;
 }
 
 .dark {
@@ -27,7 +27,7 @@
 body {
   background-color: var(--aws-bg-canvas);
   color: var(--aws-text-primary);
-  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Open Sans", sans-serif;
 }
 
 /* Subtle Cloudscape-style scrollbars */

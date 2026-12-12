@@ -2,6 +2,11 @@
 
 A production-clean **AWS Route 53 Clone** built with **FastAPI + SQLite** (`backend/`) and **Next.js + TypeScript + Tailwind CSS** (`frontend/`). Designed to recreate the look, feel, and Cloudscape-inspired workflow of the AWS Management Console rather than a generic CRUD app.
 
+## Live Demo
+- **Frontend App:** `[Your Deployed Vercel URL]`
+- **Backend API Docs (Swagger):** `[Your Deployed Render URL]/docs`
+- **Demo Credentials:** Account ID `4829-1039-5821` | IAM User `karanveer-admin` (or use **1-Click Demo Sign-In**)
+
 ---
 
 ## Features & Console Experience
@@ -42,7 +47,8 @@ Inside `/hosted-zones/[zoneId]`:
 - **Bulk Operations:** Multi-select checkboxes for bulk delete (zones & records, protecting default apex `NS`/`SOA` records) and bulk TTL updates.
 - **BIND Zone Import:** Paste or upload `.zone` / `.txt` BIND snippets (`$ORIGIN`, `$TTL`, multi-record grouping, optional overwrite).
 - **Zone Export:** Preview, copy, or download any hosted zone as standard **BIND zone** text or **JSON**.
-- **Keyboard Shortcuts:** `/` focuses the search input, `n` opens Create Hosted Zone / Create Record (when not typing in an input), and `Esc` closes modals.
+- **Keyboard Shortcuts:** `Alt+S` focuses the global AWS search bar, `/` focuses the table search filter, `n` opens Create Hosted Zone / Create Record (when not typing in an input), and `Esc` closes modals.
+- **Cloudscape Info Drawer:** Click `Info` in the breadcrumb bar to view Route 53 guidance, mocked Service Quotas, and keyboard shortcuts.
 
 ---
 

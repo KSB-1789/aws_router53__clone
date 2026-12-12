@@ -49,7 +49,7 @@ def generate_hosted_zone_id() -> str:
 def _build_default_soa(domain_name: str, primary_ns: str) -> str:
     return (
         f"{primary_ns}. awsdns-hostmaster.amazon.com. "
-        "1 7200 900 1209600 86400"
+        "1 7200 900 1209600 900"
     )
 
 

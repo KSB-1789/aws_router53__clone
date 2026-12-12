@@ -1,46 +1,79 @@
 import React from "react";
 
-export function AwsCubeLogo({ className = "w-7 h-5" }: { className?: string }) {
+export function AwsTopBarLogo({
+  className = "h-[22px] w-auto shrink-0 block",
+  darkText = false,
+}: {
+  className?: string;
+  darkText?: boolean;
+}) {
   return (
     <svg
-      viewBox="0 0 36 24"
+      viewBox="0 0 64 38"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      aria-hidden="true"
+      aria-label="AWS"
     >
-      {/* AWS-style 3D cube mark */}
+      <text
+        x="2"
+        y="22"
+        fill={darkText ? "#000716" : "#FFFFFF"}
+        fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        fontSize="24"
+        fontWeight="800"
+        letterSpacing="-0.8"
+      >
+        aws
+      </text>
       <path
-        d="M18 1.5L29 7.2V18.8L18 22.5L7 18.8V7.2L18 1.5Z"
-        stroke="#FFFFFF"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        fill="#232F3E"
-      />
-      <path
-        d="M7 7.2L18 12.6L29 7.2"
+        d="M5.5 27.5C16.5 34.8 36.5 35.4 51.5 28.2"
         stroke="#FF9900"
-        strokeWidth="1.7"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M47.5 25.6L53.8 27.1L51.2 33.1"
+        stroke="#FF9900"
+        strokeWidth="2.6"
         strokeLinecap="round"
         strokeLinejoin="round"
-      />
-      <path
-        d="M18 12.6V22.5"
-        stroke="#FFFFFF"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M11.5 15.2C14.8 17.5 21.2 17.5 24.5 15.2"
-        stroke="#FF9900"
-        strokeWidth="1.6"
-        strokeLinecap="round"
       />
     </svg>
   );
 }
 
-export function Route53BadgeIcon({ className = "w-6 h-6" }: { className?: string }) {
+export function WaffleIcon({
+  className = "w-4 h-4 shrink-0 block",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="1.5" y="1.5" width="3" height="3" rx="0.5" />
+      <rect x="6.5" y="1.5" width="3" height="3" rx="0.5" />
+      <rect x="11.5" y="1.5" width="3" height="3" rx="0.5" />
+      <rect x="1.5" y="6.5" width="3" height="3" rx="0.5" />
+      <rect x="6.5" y="6.5" width="3" height="3" rx="0.5" />
+      <rect x="11.5" y="6.5" width="3" height="3" rx="0.5" />
+      <rect x="1.5" y="11.5" width="3" height="3" rx="0.5" />
+      <rect x="6.5" y="11.5" width="3" height="3" rx="0.5" />
+      <rect x="11.5" y="11.5" width="3" height="3" rx="0.5" />
+    </svg>
+  );
+}
+
+export function Route53BadgeIcon({
+  className = "w-6 h-6 shrink-0 block",
+}: {
+  className?: string;
+}) {
   return (
     <svg
       viewBox="0 0 32 32"
@@ -50,17 +83,14 @@ export function Route53BadgeIcon({ className = "w-6 h-6" }: { className?: string
       aria-hidden="true"
     >
       <rect width="32" height="32" rx="6" fill="#8C4FFF" />
+      <circle cx="16" cy="16" r="2.7" fill="#FFFFFF" />
+      <circle cx="16" cy="8" r="2.2" fill="#FFFFFF" />
+      <circle cx="9" cy="21" r="2.2" fill="#FFFFFF" />
+      <circle cx="23" cy="21" r="2.2" fill="#FFFFFF" />
       <path
-        d="M16 5L25 9.8V22.2L16 27L7 22.2V9.8L16 5Z"
+        d="M16 10.2V13.3M14 17.5L10.8 19.6M18 17.5L21.2 19.6"
         stroke="#FFFFFF"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <circle cx="16" cy="16" r="3" fill="#FFFFFF" />
-      <path
-        d="M16 10V13M16 19V22M10.5 13L13.3 14.5M18.7 17.5L21.5 19M21.5 13L18.7 14.5M13.3 17.5L10.5 19"
-        stroke="#FFFFFF"
-        strokeWidth="1.5"
+        strokeWidth="1.7"
         strokeLinecap="round"
       />
     </svg>

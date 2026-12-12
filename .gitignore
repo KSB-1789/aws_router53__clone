@@ -22,3 +22,10 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# AI Agent Configs
+AGENTS.md
+**/AGENTS.md
+CLAUDE.md
+GEMINI.md
+.agents/
