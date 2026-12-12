@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --aws-bg-canvas: #f2f3f3;
+  --aws-bg-surface: #ffffff;
+  --aws-border: #d5dbdb;
+  --aws-text-primary: #16191f;
+  --aws-text-secondary: #5f6b7a;
+  --aws-link: #0972d3;
+  --aws-cta: #ec7211;
+  --aws-cta-hover: #dd6b10;
+}
+
+.dark {
+  --aws-bg-canvas: #0f141a;
+  --aws-bg-surface: #16202c;
+  --aws-border: #2a3848;
+  --aws-text-primary: #eaeded;
+  --aws-text-secondary: #9ba7b6;
+  --aws-link: #539fe5;
+  --aws-cta: #ff9900;
+  --aws-cta-hover: #ec7211;
+}
+
+body {
+  background-color: var(--aws-bg-canvas);
+  color: var(--aws-text-primary);
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Subtle Cloudscape-style scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #9ba7b680;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #687078;
+}
