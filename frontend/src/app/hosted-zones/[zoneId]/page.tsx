@@ -1,10 +1,10 @@
-import { ZoneDetailClient } from "@/components/ZoneDetailClient";
+import { redirect } from "next/navigation";
 
-export default async function HostedZoneDetailPage({
+export default async function HostedZoneDetailRedirectPage({
   params,
 }: {
   params: Promise<{ zoneId: string }>;
 }) {
   const { zoneId } = await params;
-  return <ZoneDetailClient zoneId={zoneId} />;
+  redirect(`/route53/hosted-zones/${encodeURIComponent(zoneId)}`);
 }

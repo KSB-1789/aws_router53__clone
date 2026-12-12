@@ -199,14 +199,17 @@ export function ConsoleShell({
   useEffect(() => {
     if (!session || !globalDropdownOpen) return;
     let active = true;
-    api
-      .listHostedZones({ search: globalQuery, page: 1, page_size: 5 })
-      .then((res) => {
-        if (active) setQuickZones(res.items);
-      })
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      api
+        .listHostedZones({ search: globalQuery, page: 1, page_size: 5 })
+        .then((res) => {
+          if (active) setQuickZones(res.items);
+        })
+        .catch(() => {});
+    }, 200);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [session, globalQuery, globalDropdownOpen]);
 

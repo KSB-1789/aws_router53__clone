@@ -1,5 +1,5 @@
-import { HostedZonesClient } from "@/components/HostedZonesClient";
+import { redirect } from "next/navigation";
 
-export default function HostedZonesPage() {
-  return <HostedZonesClient />;
+export default function HostedZonesRedirectPage() {
+  redirect("/route53/hosted-zones");
 }
