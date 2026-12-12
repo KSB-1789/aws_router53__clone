@@ -54,6 +54,10 @@ class HostedZoneBulkDeleteRequest(BaseModel):
     zone_ids: List[str] = Field(..., min_length=1)
 
 
+class HostedZoneBulkDeleteResponse(BaseModel):
+    deleted_count: int
+
+
 class DNSRecordCreate(BaseModel):
     name: str = Field(default="@", max_length=253)
     record_type: CreatableRecordType
@@ -115,9 +119,23 @@ class DNSRecordBulkDeleteRequest(BaseModel):
     record_ids: List[int] = Field(..., min_length=1)
 
 
+class DNSRecordBulkDeleteResponse(BaseModel):
+    deleted_count: int
+    skipped_default_count: int
+
+
 class DNSRecordBulkTTLRequest(BaseModel):
     record_ids: List[int] = Field(..., min_length=1)
     ttl: int = Field(..., ge=60, le=86400)
+
+
+class DNSRecordBulkTTLResponse(BaseModel):
+    updated_count: int
+
+
+class ZoneExportJsonResponse(BaseModel):
+    hosted_zone: HostedZoneResponse
+    records: List[DNSRecordResponse]
 
 
 class BindImportRequest(BaseModel):
